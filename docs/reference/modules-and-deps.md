@@ -2,18 +2,18 @@
 
 # 模块矩阵与依赖基线
 
-所有 Ja artifacts 的 groupId 为 `io.github.kongweiguang`，当前版本 `0.3.0`。按需引入模块；Spring、Solon、Micrometer 和 MCP 不会被纯 Java core 强制带入。
+所有 Ja artifacts 的 groupId 为 `io.github.kongweiguang`，当前版本 `0.3.1`。按需引入模块；Spring、Solon、Micrometer 和 MCP 不会被纯 Java core 强制带入。
 
 | Artifact | Maven 坐标 | 依赖方向 / 用途 |
 | --- | --- | --- |
-| `ja-ai` | `io.github.kongweiguang:ja-ai:0.3.0` | 模型协议、JSON、消息、附件、HTTP 和 EventStream |
-| `ja-agent-core` | `io.github.kongweiguang:ja-agent-core:0.3.0` | Agent runtime；依赖 `ja-ai` |
-| `ja-agent-mcp` | `io.github.kongweiguang:ja-agent-mcp:0.3.0` | MCP Streamable HTTP 扩展；接入 core |
-| `ja-agent-store-jdbc` | `io.github.kongweiguang:ja-agent-store-jdbc:0.3.0` | JDBC session / approval store；接入 core |
-| `ja-agent-skills` | `io.github.kongweiguang:ja-agent-skills:0.3.0` | `SKILL.md` catalog extension；接入 core |
-| `ja-agent-observability` | `io.github.kongweiguang:ja-agent-observability:0.3.0` | Micrometer middleware；接入 core |
-| `ja-agent-spring-boot-starter` | `io.github.kongweiguang:ja-agent-spring-boot-starter:0.3.0` | Boot 自动配置、工具 bean 扫描、SSE 与可选扩展 wiring |
-| `ja-agent-solon-starter` | `io.github.kongweiguang:ja-agent-solon-starter:0.3.0` | Solon `4.1.1` SPI 插件自动配置、显式 `Props` 绑定、工具扫描与可选 `solon-web-sse` SSE 桥 |
+| `ja-ai` | `io.github.kongweiguang:ja-ai:0.3.1` | 模型协议、JSON、消息、附件、HTTP 和 EventStream |
+| `ja-agent-core` | `io.github.kongweiguang:ja-agent-core:0.3.1` | Agent runtime；依赖 `ja-ai` |
+| `ja-agent-mcp` | `io.github.kongweiguang:ja-agent-mcp:0.3.1` | MCP Streamable HTTP 扩展；接入 core |
+| `ja-agent-store-jdbc` | `io.github.kongweiguang:ja-agent-store-jdbc:0.3.1` | JDBC session / approval store；接入 core |
+| `ja-agent-skills` | `io.github.kongweiguang:ja-agent-skills:0.3.1` | `SKILL.md` catalog extension；接入 core |
+| `ja-agent-observability` | `io.github.kongweiguang:ja-agent-observability:0.3.1` | Micrometer middleware；接入 core |
+| `ja-agent-spring-boot-starter` | `io.github.kongweiguang:ja-agent-spring-boot-starter:0.3.1` | Boot 自动配置、工具 bean 扫描、SSE 与可选扩展 wiring |
+| `ja-agent-solon-starter` | `io.github.kongweiguang:ja-agent-solon-starter:0.3.1` | Solon `4.1.1` SPI 插件自动配置、显式 `Props` 绑定、工具扫描与可选 `solon-web-sse` SSE 桥 |
 
 ## Parent POM 管理版本
 

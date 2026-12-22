@@ -6,7 +6,7 @@ Follow five small steps to go from a zero-credential mock run to persistent mult
 
 ## Requirements and install
 
-Ja `0.3.0` requires **JDK 21+** (no `--enable-preview`) and **Maven 3.9+** or Gradle 8+.
+Ja `0.3.1` requires **JDK 21+** (no `--enable-preview`) and **Maven 3.9+** or Gradle 8+.
 
 | Project type | Recommended artifact |
 | --- | --- |
@@ -20,13 +20,13 @@ Ja `0.3.0` requires **JDK 21+** (no `--enable-preview`) and **Maven 3.9+** or Gr
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-core</artifactId>
-  <version>0.3.0</version>
+  <version>0.3.1</version>
 </dependency>
 ```
 
 ```kotlin [Gradle Kotlin DSL]
 dependencies {
-    implementation("io.github.kongweiguang:ja-agent-core:0.3.0")
+    implementation("io.github.kongweiguang:ja-agent-core:0.3.1")
 }
 ```
 

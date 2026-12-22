@@ -2,7 +2,7 @@
 
 # AI Coding Skill (`SKILL.md`)
 
-Ja ships a ready-to-use [`SKILL.md`](https://github.com/kongweiguang/Ja/blob/main/SKILL.md) at the repository root so coding assistants like Claude Code, Cursor, Codex, and Antigravity generate accurate Ja `0.3.0` code on the first try.
+Ja ships a ready-to-use [`SKILL.md`](https://github.com/kongweiguang/Ja/blob/main/SKILL.md) at the repository root so coding assistants like Claude Code, Cursor, Codex, and Antigravity generate accurate Ja `0.3.1` code on the first try.
 
 ## Install into your project
 

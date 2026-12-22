@@ -2,7 +2,7 @@
 
 # Solon integration
 
-`ja-agent-solon-starter:0.3.0` discovers `JaAgentSolonPlugin` via Solon SPI (`META-INF/solon/ja-agent-solon-starter.properties`) and auto-configures an `AgentRuntime`, provider registry, default `SessionStore`, optional Micrometer observability middleware, and an optional `solon-web-sse` reconnectable `AgentSseBridge`. Any matching bean registered by your application takes precedence over the starter default.
+`ja-agent-solon-starter:0.3.1` discovers `JaAgentSolonPlugin` via Solon SPI (`META-INF/solon/ja-agent-solon-starter.properties`) and auto-configures an `AgentRuntime`, provider registry, default `SessionStore`, optional Micrometer observability middleware, and an optional `solon-web-sse` reconnectable `AgentSseBridge`. Any matching bean registered by your application takes precedence over the starter default.
 
 ## Dependency and tool scanning
 
@@ -12,7 +12,7 @@
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-solon-starter</artifactId>
-  <version>0.3.0</version>
+  <version>0.3.1</version>
 </dependency>
 
 <!-- Optional: add when exposing Solon SSE endpoints -->
@@ -25,7 +25,7 @@
 
 ```kotlin [Gradle Kotlin DSL]
 dependencies {
-    implementation("io.github.kongweiguang:ja-agent-solon-starter:0.3.0")
+    implementation("io.github.kongweiguang:ja-agent-solon-starter:0.3.1")
     // Optional SSE support:
     // implementation("org.noear:solon-web-sse:4.1.1")
 }

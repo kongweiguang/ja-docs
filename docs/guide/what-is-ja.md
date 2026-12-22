@@ -53,7 +53,7 @@ Solon 4.1 应用 ───────── solon-starter ───────
 
 ## 版本与环境
 
-- 当前版本：`0.3.0`（Apache-2.0），已发布到 Maven Central。
+- 当前版本：`0.3.1`（Apache-2.0），已发布到 Maven Central。
 - 运行环境：JDK 21+，编译目标 `--release 21`，无需 `--enable-preview`。
 - 完整坐标与依赖基线见[模块与依赖](/reference/modules-and-deps)。
 

@@ -10,7 +10,7 @@ const versionMenu = (
   mavenText: string,
   releaseLink = '/reference/changelog',
 ) => ({
-  text: 'v0.3.0',
+  text: 'v0.3.1',
   items: [
     { text: releaseText, link: releaseLink },
     { text: mavenText, link: mavenCentral },
@@ -20,7 +20,7 @@ const versionMenu = (
 export default defineConfig({
   base: '/ja-docs/',
   title: 'Ja',
-  description: 'Ja 0.3.0 — 极简纯 Java 21 后端 AI Agent 运行时框架',
+  description: 'Ja 0.3.1 — 极简纯 Java 21 后端 AI Agent 运行时框架',
   appearance: 'dark',
   lastUpdated: true,
   cleanUrls: true,
@@ -72,7 +72,7 @@ export default defineConfig({
       lang: 'zh-CN',
       link: '/',
       title: 'Ja 文档',
-      description: 'Ja 0.3.0 官方中文文档：纯 Java 21 后端 AI Agent 运行时。',
+      description: 'Ja 0.3.1 官方中文文档：纯 Java 21 后端 AI Agent 运行时。',
       themeConfig: {
         outlineTitle: '在此页面',
         returnToTopLabel: '回到顶部',
@@ -138,7 +138,7 @@ export default defineConfig({
       lang: 'en-US',
       link: '/en/',
       title: 'Ja Docs',
-      description: 'Official Ja 0.3.0 documentation: a pure Java 21 backend AI Agent runtime.',
+      description: 'Official Ja 0.3.1 documentation: a pure Java 21 backend AI Agent runtime.',
       themeConfig: {
         outlineTitle: 'On this page',
         returnToTopLabel: 'Back to top',

@@ -12,13 +12,13 @@
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-observability</artifactId>
-  <version>0.3.0</version>
+  <version>0.3.1</version>
 </dependency>
 ```
 
 ```kotlin [Gradle Kotlin DSL]
 dependencies {
-    implementation("io.github.kongweiguang:ja-agent-observability:0.3.0")
+    implementation("io.github.kongweiguang:ja-agent-observability:0.3.1")
 }
 ```
 

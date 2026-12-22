@@ -12,13 +12,13 @@
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-mcp</artifactId>
-  <version>0.3.0</version>
+  <version>0.3.1</version>
 </dependency>
 ```
 
 ```kotlin [Gradle Kotlin DSL]
 dependencies {
-    implementation("io.github.kongweiguang:ja-agent-mcp:0.3.0")
+    implementation("io.github.kongweiguang:ja-agent-mcp:0.3.1")
 }
 ```
 

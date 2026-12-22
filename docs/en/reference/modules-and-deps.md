@@ -2,18 +2,18 @@
 
 # Modules and dependency baseline
 
-All Ja artifacts use groupId `io.github.kongweiguang` and version `0.3.0`.
+All Ja artifacts use groupId `io.github.kongweiguang` and version `0.3.1`.
 
 | Artifact | Maven coordinate | Purpose |
 | --- | --- | --- |
-| `ja-ai` | `io.github.kongweiguang:ja-ai:0.3.0` | Model protocols, JSON, messages, attachments, HTTP, and EventStream |
-| `ja-agent-core` | `io.github.kongweiguang:ja-agent-core:0.3.0` | Agent runtime, tools, sessions, approval, structured output, and sub-runs |
-| `ja-agent-mcp` | `io.github.kongweiguang:ja-agent-mcp:0.3.0` | MCP Streamable HTTP extension |
-| `ja-agent-store-jdbc` | `io.github.kongweiguang:ja-agent-store-jdbc:0.3.0` | JDBC session and approval stores |
-| `ja-agent-skills` | `io.github.kongweiguang:ja-agent-skills:0.3.0` | Lazy `SKILL.md` catalog |
-| `ja-agent-observability` | `io.github.kongweiguang:ja-agent-observability:0.3.0` | Micrometer metrics and Observation middleware |
-| `ja-agent-spring-boot-starter` | `io.github.kongweiguang:ja-agent-spring-boot-starter:0.3.0` | Spring Boot auto-configuration and SSE bridge |
-| `ja-agent-solon-starter` | `io.github.kongweiguang:ja-agent-solon-starter:0.3.0` | Solon `4.1.1` SPI plugin auto-configuration and optional `solon-web-sse` bridge |
+| `ja-ai` | `io.github.kongweiguang:ja-ai:0.3.1` | Model protocols, JSON, messages, attachments, HTTP, and EventStream |
+| `ja-agent-core` | `io.github.kongweiguang:ja-agent-core:0.3.1` | Agent runtime, tools, sessions, approval, structured output, and sub-runs |
+| `ja-agent-mcp` | `io.github.kongweiguang:ja-agent-mcp:0.3.1` | MCP Streamable HTTP extension |
+| `ja-agent-store-jdbc` | `io.github.kongweiguang:ja-agent-store-jdbc:0.3.1` | JDBC session and approval stores |
+| `ja-agent-skills` | `io.github.kongweiguang:ja-agent-skills:0.3.1` | Lazy `SKILL.md` catalog |
+| `ja-agent-observability` | `io.github.kongweiguang:ja-agent-observability:0.3.1` | Micrometer metrics and Observation middleware |
+| `ja-agent-spring-boot-starter` | `io.github.kongweiguang:ja-agent-spring-boot-starter:0.3.1` | Spring Boot auto-configuration and SSE bridge |
+| `ja-agent-solon-starter` | `io.github.kongweiguang:ja-agent-solon-starter:0.3.1` | Solon `4.1.1` SPI plugin auto-configuration and optional `solon-web-sse` bridge |
 
 ## Parent POM versions
 

@@ -2,7 +2,7 @@
 
 # Spring Boot 集成
 
-`ja-agent-spring-boot-starter:0.3.0` 为 Spring Boot `3.5.14` 提供零样板自动装配：启动时创建共享的 `AgentRuntime`、自动扫描 `@JaTool` Bean、按需接入 Micrometer 可观测性，并在引入 Spring Web MVC 时提供可重连的 `AgentSseBridge`。
+`ja-agent-spring-boot-starter:0.3.1` 为 Spring Boot `3.5.14` 提供零样板自动装配：启动时创建共享的 `AgentRuntime`、自动扫描 `@JaTool` Bean、按需接入 Micrometer 可观测性，并在引入 Spring Web MVC 时提供可重连的 `AgentSseBridge`。
 
 所有默认 Bean 都带 `@ConditionalOnMissingBean`，你在应用里自己定义一个同类型 Bean 就能直接替换。
 
@@ -14,7 +14,7 @@
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-spring-boot-starter</artifactId>
-  <version>0.3.0</version>
+  <version>0.3.1</version>
 </dependency>
 
 <!-- 需要对外暴露 SSE 接口时引入 -->
@@ -26,7 +26,7 @@
 
 ```kotlin [Gradle Kotlin DSL]
 dependencies {
-    implementation("io.github.kongweiguang:ja-agent-spring-boot-starter:0.3.0")
+    implementation("io.github.kongweiguang:ja-agent-spring-boot-starter:0.3.1")
     // 需要 SSE 接口时引入
     implementation("org.springframework.boot:spring-boot-starter-web")
 }

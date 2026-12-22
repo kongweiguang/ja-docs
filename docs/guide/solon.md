@@ -2,7 +2,7 @@
 
 # Solon 集成
 
-`ja-agent-solon-starter:0.3.0` 通过 Solon SPI（`META-INF/solon/ja-agent-solon-starter.properties`）自动生效，无需额外注解即可创建共享的 `AgentRuntime`、扫描 `@JaTool` Bean、按需接入 Micrometer 可观测性，并在引入 `solon-web-sse` 时提供可重连的 `AgentSseBridge`。
+`ja-agent-solon-starter:0.3.1` 通过 Solon SPI（`META-INF/solon/ja-agent-solon-starter.properties`）自动生效，无需额外注解即可创建共享的 `AgentRuntime`、扫描 `@JaTool` Bean、按需接入 Micrometer 可观测性，并在引入 `solon-web-sse` 时提供可重连的 `AgentSseBridge`。
 
 如果应用自己注册了同类型 Bean（例如 `SessionStore`、`HttpTransport`、`AgentRuntime`、`AgentSseBridge`），Starter 会自动避让，且停机时只关闭由 Starter 自己创建的资源。
 
@@ -14,7 +14,7 @@
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-solon-starter</artifactId>
-  <version>0.3.0</version>
+  <version>0.3.1</version>
 </dependency>
 
 <!-- 可选：需要暴露 Solon SSE 接口时引入 -->
@@ -27,7 +27,7 @@
 
 ```kotlin [Gradle Kotlin DSL]
 dependencies {
-    implementation("io.github.kongweiguang:ja-agent-solon-starter:0.3.0")
+    implementation("io.github.kongweiguang:ja-agent-solon-starter:0.3.1")
     // 可选：SSE 支持
     // implementation("org.noear:solon-web-sse:4.1.1")
 }

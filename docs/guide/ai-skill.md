@@ -2,7 +2,7 @@
 
 # AI 编程 Skill（`SKILL.md`）
 
-如果你平时用 Claude Code、Cursor、Codex 或 Antigravity 写代码，可以直接把 Ja 自带的 `SKILL.md` 放进项目。它相当于一份专门给 AI 看的速查手册，里面写清了 Ja `0.3.0` 的全部模块坐标、容易写错的 API 对照表，以及经过核对的代码模板。
+如果你平时用 Claude Code、Cursor、Codex 或 Antigravity 写代码，可以直接把 Ja 自带的 `SKILL.md` 放进项目。它相当于一份专门给 AI 看的速查手册，里面写清了 Ja `0.3.1` 的全部模块坐标、容易写错的 API 对照表，以及经过核对的代码模板。
 
 ## 文件在哪里？
 
@@ -54,7 +54,7 @@ Invoke-WebRequest -Uri "https://raw.githubusercontent.com/kongweiguang/Ja/main/S
 
 装好 Skill 后，可以直接这样跟助手沟通：
 
-- “用 Ja `0.3.0` + Solon Starter 写一个带 `query_order` 工具和可重连 SSE 的 Controller。”
+- “用 Ja `0.3.1` + Solon Starter 写一个带 `query_order` 工具和可重连 SSE 的 Controller。”
 - “给 `refund_order` 加上 HITL 人工审批，并在另一个接口里批准后恢复原 `AgentRun`。”
 - “用 `OutputContracts.forRecord` 把故障日志分析结果提取成 Java Record。”
 - “用 `MockModelProvider` 给我的工具调用链路补一段离线单元测试。”

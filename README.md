@@ -2,7 +2,7 @@
 
 # Ja 文档站点
 
-Ja 0.3.0 的官方中英文文档，使用 VitePress 构建并部署到 GitHub Pages。
+Ja 0.3.1 的官方中英文文档，使用 VitePress 构建并部署到 GitHub Pages。
 
 - 在线文档：<https://kongweiguang.github.io/ja-docs/>
 - 框架仓库：<https://github.com/kongweiguang/Ja>

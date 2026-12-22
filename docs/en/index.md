@@ -1,7 +1,7 @@
 ---
 layout: home
 hero:
-  name: Ja 0.3.0
+  name: Ja 0.3.1
   text: A minimal Java 21 Agent runtime
   tagline: Pi-inspired dual loops and an explicit state model for backend services that need tenant isolation, recovery, and control.
   image:
@@ -50,5 +50,5 @@ features:
 - [Prepare for production](./reference/production-guide)
 
 ::: tip Version scope
-This site documents Ja **v0.3.0**. Coordinates, configuration properties, and snippets are checked against that release.
+This site documents Ja **v0.3.1**. Coordinates, configuration properties, and snippets are checked against that release.
 :::

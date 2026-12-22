@@ -1,7 +1,7 @@
 ---
 layout: home
 hero:
-  name: Ja 0.3.0
+  name: Ja 0.3.1
   text: 极简纯 Java 21 后端 AI Agent 运行时框架
   tagline: 沿用 Pi 双层循环与轻量组合方式，为多租户服务提供可审计、可恢复的 Agent 执行核心。
   image:
@@ -50,5 +50,5 @@ features:
 - [上生产前的检查项](./reference/production-guide)
 
 ::: tip 版本范围
-本网站说明 Ja **v0.3.0**。模块坐标、配置属性和代码片段按该版本源码核对。
+本网站说明 Ja **v0.3.1**。模块坐标、配置属性和代码片段按该版本源码核对。
 :::

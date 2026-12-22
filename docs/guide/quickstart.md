@@ -6,7 +6,7 @@
 
 ## 环境要求与安装
 
-Ja `0.3.0` 需要 **JDK 21+**（不需要 `--enable-preview`），推荐 **Maven 3.9+** 或 Gradle 8+。
+Ja `0.3.1` 需要 **JDK 21+**（不需要 `--enable-preview`），推荐 **Maven 3.9+** 或 Gradle 8+。
 
 按项目类型选一个入口依赖即可：
 
@@ -22,19 +22,19 @@ Ja `0.3.0` 需要 **JDK 21+**（不需要 `--enable-preview`），推荐 **Maven
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-core</artifactId>
-  <version>0.3.0</version>
+  <version>0.3.1</version>
 </dependency>
 ```
 
 ```kotlin [Gradle Kotlin DSL]
 dependencies {
-    implementation("io.github.kongweiguang:ja-agent-core:0.3.0")
+    implementation("io.github.kongweiguang:ja-agent-core:0.3.1")
 }
 ```
 
 ```groovy [Gradle Groovy DSL]
 dependencies {
-    implementation 'io.github.kongweiguang:ja-agent-core:0.3.0'
+    implementation 'io.github.kongweiguang:ja-agent-core:0.3.1'
 }
 ```
 

@@ -2,7 +2,7 @@
 
 # JDBC session store
 
-`ja-agent-store-jdbc:0.3.0` implements Ja's session and approval storage ports for PostgreSQL 16, MySQL 8.4, and H2. `JdbcSessionSchema.install(dataSource)` installs missing tables and indexes idempotently, then verifies the schema.
+`ja-agent-store-jdbc:0.3.1` implements Ja's session and approval storage ports for PostgreSQL 16, MySQL 8.4, and H2. `JdbcSessionSchema.install(dataSource)` installs missing tables and indexes idempotently, then verifies the schema.
 
 ## Seven tables
 

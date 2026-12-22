@@ -2,7 +2,7 @@
 
 # Spring Boot integration
 
-`ja-agent-spring-boot-starter:0.3.0` auto-configures an `AgentRuntime`, provider registry, default session store, and optional observability middleware. Default beans can be replaced by application beans where the auto-configuration uses `@ConditionalOnMissingBean`.
+`ja-agent-spring-boot-starter:0.3.1` auto-configures an `AgentRuntime`, provider registry, default session store, and optional observability middleware. Default beans can be replaced by application beans where the auto-configuration uses `@ConditionalOnMissingBean`.
 
 ## Dependency and tools
 
@@ -12,13 +12,13 @@
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-spring-boot-starter</artifactId>
-  <version>0.3.0</version>
+  <version>0.3.1</version>
 </dependency>
 ```
 
 ```kotlin [Gradle Kotlin DSL]
 dependencies {
-    implementation("io.github.kongweiguang:ja-agent-spring-boot-starter:0.3.0")
+    implementation("io.github.kongweiguang:ja-agent-spring-boot-starter:0.3.1")
 }
 ```
 

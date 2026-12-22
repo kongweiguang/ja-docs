@@ -36,6 +36,6 @@ Plain Java app ────── Ja.agent() ────┘       │
                           JDBC      MCP    Skills   Observability
 ```
 
-The `ja-ai` and `ja-agent-core` modules have no Spring, Solon, or Micrometer dependency. All artifacts are Apache-2.0, version `0.3.0`, and require JDK 21+.
+The `ja-ai` and `ja-agent-core` modules have no Spring, Solon, or Micrometer dependency. All artifacts are Apache-2.0, version `0.3.1`, and require JDK 21+.
 
 [Quickstart](/en/guide/quickstart) · [Module coordinates](/en/reference/modules-and-deps)
