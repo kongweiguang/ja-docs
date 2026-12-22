@@ -199,41 +199,78 @@ public class ToolExample {
 
 ---
 
-## 第 4 步：流式打印文本与工具调用进度
+## 第 4 步：完整的最小流式 Agent 示例
 
-不想等整段回答生成完才看到结果，就订阅 `run.events()`。Ja 会先回放已产生的事件，再推送实时事件；每条事件外面包了一层 `SequencedEvent`，用 `sequenced.event()` 取出具体事件类型。
+如果不想等整段回答生成完才看到结果，下面是一份可以直接复制运行的完整 `StreamingAgent.java`——从构建 `AgentRuntime`、订阅实时事件流、逐字打印输出到打印结束统计都在一个 `main` 方法里：
 
 ```java
+import io.github.kongweiguang.ja.agent.Ja;
+import io.github.kongweiguang.ja.agent.application.AgentRuntime;
 import io.github.kongweiguang.ja.agent.domain.event.AgentEvent;
+import io.github.kongweiguang.ja.agent.domain.run.AgentResult;
 import io.github.kongweiguang.ja.agent.domain.run.AgentRun;
+import io.github.kongweiguang.ja.ai.domain.model.ModelRef;
 import io.github.kongweiguang.ja.ai.domain.stream.AssistantMessageEvent;
 
-AgentRun run = session.prompt("查一下上海当前时间，并给我三条下班前收尾建议。");
+public class StreamingAgent {
+    public static void main(String[] args) throws Exception {
+        // 先在终端执行: export DEEPSEEK_API_KEY=your_api_key
+        // 想免 Key 验证流程，可换成 ModelRef.mock("quickstart")（默认 Mock 无脚本输出，需要流式文案可配合 MockModelProvider#enqueueText）
+        ModelRef model = ModelRef.openAiCompatible(
+                "deepseek",
+                "deepseek-chat",
+                "https://api.deepseek.com/v1",
+                "DEEPSEEK_API_KEY");
 
-try (AutoCloseable sub = run.events().onEvent(sequenced -> {
-    switch (sequenced.event()) {
-        case AgentEvent.MessageDelta delta -> {
-            if (delta.delta() instanceof AssistantMessageEvent.TextDelta text) {
-                System.out.print(text.delta());
-            } else if (delta.delta() instanceof AssistantMessageEvent.ThinkingDelta thinking) {
-                System.out.print(thinking.delta());
+        try (AgentRuntime runtime = Ja.agent()
+                .model(model)
+                .systemPrompt("你是一个简洁的后端助手。")
+                .build()) {
+            AgentRun run = runtime.openSession()
+                    .prompt("用 3 句话介绍一下 Java 21 虚拟线程适合什么场景。");
+
+            try (AutoCloseable sub = run.events().onEvent(sequenced -> {
+                switch (sequenced.event()) {
+                    case AgentEvent.MessageDelta delta -> {
+                        if (delta.delta() instanceof AssistantMessageEvent.TextDelta text) {
+                            System.out.print(text.delta());
+                            System.out.flush();
+                        } else if (delta.delta() instanceof AssistantMessageEvent.ThinkingDelta thinking) {
+                            System.out.print(thinking.delta());
+                            System.out.flush();
+                        }
+                    }
+                    case AgentEvent.ToolExecutionStart start ->
+                            System.out.println("\n[调用工具] " + start.toolName());
+                    case AgentEvent.ToolExecutionEnd end ->
+                            System.out.println("[工具结束] " + end.toolName() + " error=" + end.result().isError());
+                    case AgentEvent.RunFailed failed ->
+                            System.err.println("\n[运行失败] " + failed.error().getMessage());
+                    default -> {
+                    }
+                }
+            })) {
+                AgentResult result = run.result().toCompletableFuture().join();
+                System.out.printf("%n%n[完成] state=%s turns=%d totalTokens=%d%n",
+                        result.state(), result.turns(), result.totalUsage().totalTokens());
             }
         }
-        case AgentEvent.ToolExecutionStart start ->
-                System.out.println("\n[调用工具] " + start.toolName());
-        case AgentEvent.ToolExecutionEnd end ->
-                System.out.println("[工具结束] " + end.toolName() + " error=" + end.result().isError());
-        case AgentEvent.RunFailed failed ->
-                System.err.println("\n[运行失败] " + failed.error().getMessage());
-        default -> {
-        }
     }
-})) {
-    run.result().toCompletableFuture().join();
 }
 ```
 
-关掉 `sub` 只会取消这个订阅者，**不会**中止后台正在跑的 `AgentRun`。客户端断线后带着上次收到的序号重新订阅即可续传。
+运行后的控制台输出示例：
+
+```text
+Java 21 虚拟线程适合高并发、I/O 密集型的后端服务，例如数据库查询、HTTP 调用和 RPC 转发。
+它可以用接近同步代码的写法支撑大量并发连接，同时避免传统平台线程的高内存占用。
+如果是 CPU 密集型计算，仍应使用固定大小的线程池或并行流。
+
+[完成] state=COMPLETED turns=1 totalTokens=128
+```
+
+- 在 `Ja.agent()` 里加上 `.toolsFromObject(new TimeTools())` 后，同一段订阅代码会自动实时打印工具调用的开始与结束。
+- `run.events()` 会先回放已产生的事件，再推送实时事件；关闭 `sub` 只会取消当前订阅者，**不会**中止后台正在跑的 `AgentRun`。客户端断线后带着上次收到的序号重新订阅即可续传。
 
 ---
 
