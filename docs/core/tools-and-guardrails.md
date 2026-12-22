@@ -1,50 +1,173 @@
 <!-- @author kongweiguang -->
 
-# 工具体系、中间件与安全守卫
+# 工具、中间件与安全守卫
 
-## 工具注册
+Tool 是 Agent 接触外部业务的唯一入口。Ja 把工具定义、执行前检查、中间件拦截和超大输出保护拆成了几个职责清楚的小接口。
 
-核心工具抽象是 `AgentTool`。纯 Java 代码可以显式注册工具；`Tools.fromObject` 反射公开方法；Spring Starter 还会扫描 bean 上带 `@JaTool` 的方法。注解的 `name`、`description`、`readOnly` 等声明构成模型可见的工具元数据。
+## 两种写法定义工具
 
-参数类型生成 JSON Schema；进入执行边界后再次按工具定义校验和绑定。Ja 使用 NetworkNT JSON Schema Validator，按 Draft 2020-12 语义验证结构化 schema。将工具参数看作不可信输入：应用层仍需做领域约束、授权和数据库事务校验。
+::: code-group
 
-## 两阶段工具批
+```java [@JaTool 注解式（推荐）]
+import io.github.kongweiguang.ja.agent.domain.tool.JaParam;
+import io.github.kongweiguang.ja.agent.domain.tool.JaTool;
+import io.github.kongweiguang.ja.agent.domain.tool.ToolCallContext;
+import java.math.BigDecimal;
 
-```text
-模型返回一批调用
-  → 预检：调用身份、schema、ToolGuardrail、before middleware、审批策略
-  → 冻结需审批的参数；未审批调用不产生副作用
-  → 对可执行调用并行或串行执行
-  → 按模型原始调用顺序持久化并返回结果
+public class OrderTools {
+    @JaTool(
+            name = "query_order",
+            description = "按订单号查询订单状态",
+            readOnly = true,
+            concurrencySafe = true)
+    public String queryOrder(
+            @JaParam(description = "订单编号，例如 ORD-1024") String orderId,
+            ToolCallContext ctx) { // 自动注入，不会出现在给模型的 JSON Schema 里
+        String tenantId = ctx.sessionKey().tenantId();
+        return orderService.findSummary(tenantId, orderId);
+    }
+
+    @JaTool(
+            name = "refund_order",
+            description = "对符合条件的订单发起退款",
+            requiresApproval = true, // 执行前自动挂起等待人工审批
+            concurrencySafe = false)
+    public String refundOrder(
+            @JaParam(description = "订单编号") String orderId,
+            @JaParam(description = "退款金额（元）") BigDecimal amount) {
+        return refundService.refund(orderId, amount);
+    }
+}
+
+// 注册到运行时（Spring Boot / Solon 中加上 @Component 会自动扫描）
+AgentRuntime runtime = Ja.agent()
+        .model(model)
+        .toolsFromObject(new OrderTools())
+        .build();
 ```
 
-`ToolExecutionMode` 支持并行与串行策略。并行只改变实际执行时间，不改变结果关联的 tool call id 和提交顺序。
+```java [Tools.define 函数式（零反射）]
+import io.github.kongweiguang.ja.agent.domain.tool.AgentTool;
+import io.github.kongweiguang.ja.agent.domain.tool.ToolFlags;
+import io.github.kongweiguang.ja.agent.domain.tool.ToolResult;
+import io.github.kongweiguang.ja.agent.domain.tool.Tools;
+import io.github.kongweiguang.ja.ai.domain.json.JsonObject;
+import java.util.concurrent.CompletableFuture;
 
-## Guardrail 与 middleware
+JsonObject schema = JsonObject.builder()
+        .put("type", "object")
+        .put("properties", JsonObject.builder()
+                .put("orderId", JsonObject.builder().put("type", "string").build())
+                .build())
+        .put("required", java.util.List.of("orderId"))
+        .build();
 
-- `ToolGuardrail.evaluate(ToolCallContext, AgentTool, JsonObject)` 在工具真正运行前返回 allow、deny 或 transform 决策；用于租户授权、金额阈值与参数规范化。
-- `AgentMiddleware` 通过 `order()` 形成有序链；适合在模型请求或工具边界添加可组合策略。
-- HITL approval 进一步冻结批次和参数，供授权人决策后恢复。
+AgentTool queryTool = Tools.define(
+        "query_order",
+        "按订单号查询订单状态",
+        schema,
+        ToolFlags.builder().readOnly(true).concurrencySafe(true).build(),
+        (ctx, args, cancel, updates) -> {
+            String orderId = args.getString("orderId");
+            String summary = orderService.findSummary(ctx.sessionKey().tenantId(), orderId);
+            return CompletableFuture.completedFuture(ToolResult.text(summary));
+        });
+```
 
-Guardrail 应默认拒绝无法解析的租户身份与缺少必要字段的参数。工具本身也应验证业务不变量，不能把权限安全寄托在模型提示或 schema 上。
+:::
 
-## 大输出裁剪
+注解方法里可以声明 `ToolCallContext`、`CancellationToken`、`ToolUpdateSink` 作为参数，框架会自动注入并从 JSON Schema 中排除。`@JaParam` **没有** `name` 属性，参数名来自编译期 `-parameters`。
 
-默认 projector 将单个工具输出限制在 64 KiB 和 2,000 行，以 UTF-8 安全的头部与尾部保留策略裁剪过大的文本。裁剪元信息随结果保留；声明 `prunable=false` 的工具输出不裁剪。工具应返回有界摘要或分页标识，避免把完整数据库 dump 交给模型。
+## 两阶段工具批执行
 
-## 示例
+当模型一次返回多个工具调用时，Ja 严格分两阶段处理：
+
+```text
+模型返回 [call1, call2, call3]
+  │
+  ├─ 阶段 1：按模型原始顺序逐个预检
+  │           Schema 校验 ─► ToolGuardrail ─► beforeToolCall ─► 审批策略
+  │           （需要审批的批次在此冻结参数并挂起，零副作用）
+  │
+  └─ 阶段 2：执行可放行调用
+              全批 concurrencySafe 且模式为 PARALLEL ─► 虚拟线程并行执行
+              否则 ─► 串行执行
+              无论谁先完成，都严格按 [call1, call2, call3] 原序落盘并返回给模型
+```
+
+## 用 `ToolGuardrail` 做执行前权限控制
+
+模型传来的参数永远当作不可信输入。`ToolGuardrail` 在工具代码真正执行之前做裁决，支持四种返回：
+
+- `new GuardrailDecision.Allow()` —— 放行。
+- `new GuardrailDecision.Deny("原因", false)` —— 拒绝，把安全提示作为工具结果交回模型（第二个参数 `true` 会同时终止本批）。
+- `new GuardrailDecision.Transform(updatedArgs)` —— 改写参数，改写后**重新进 Schema 校验**。
+- `new GuardrailDecision.Ask("原因")` —— 动态触发 HITL 人工审批挂起。
 
 ```java
-@Component
-public class RefundTools {
-    @JaTool(name = "refund_order", description = "Refund an eligible order")
-    public RefundReceipt refund(String orderId, BigDecimal amount) {
-        // 服务层仍需校验租户、订单状态、金额上限并执行事务。
-        return refundService.refund(orderId, amount);
+import io.github.kongweiguang.ja.agent.domain.middleware.GuardrailDecision;
+import io.github.kongweiguang.ja.agent.domain.middleware.ToolGuardrail;
+import java.math.BigDecimal;
+
+ToolGuardrail refundGuard = (ctx, tool, args) -> {
+    if (!"refund_order".equals(tool.definition().name())) {
+        return new GuardrailDecision.Allow();
+    }
+    BigDecimal amount = new BigDecimal(args.get("amount").toString());
+    if (amount.compareTo(new BigDecimal("10000")) > 0) {
+        return new GuardrailDecision.Deny("单笔退款超过 10000 元，不支持通过助手发起", false);
+    }
+    if (amount.compareTo(new BigDecimal("100")) > 0) {
+        return new GuardrailDecision.Ask("退款金额超过 100 元，需要主管审批");
+    }
+    return new GuardrailDecision.Allow();
+};
+```
+
+## 用 `AgentMiddleware` 拦截五个阶段
+
+`AgentMiddleware` 是按 `order()` 从小到大排列的责任链，只重写需要的方法即可：
+
+```java
+import io.github.kongweiguang.ja.agent.domain.middleware.AgentMiddleware;
+import io.github.kongweiguang.ja.agent.domain.run.RunContext;
+import io.github.kongweiguang.ja.agent.domain.tool.AgentTool;
+import io.github.kongweiguang.ja.agent.domain.tool.ToolCallContext;
+import io.github.kongweiguang.ja.agent.domain.tool.ToolResult;
+import io.github.kongweiguang.ja.ai.domain.json.JsonObject;
+import io.github.kongweiguang.ja.ai.domain.model.CompletionRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class AuditMiddleware implements AgentMiddleware {
+    private static final Logger log = LoggerFactory.getLogger(AuditMiddleware.class);
+
+    @Override
+    public int order() {
+        return 100;
+    }
+
+    @Override
+    public CompletionRequest prepareRequest(RunContext ctx, CompletionRequest request) {
+        return CompletionRequest.Builder.from(request)
+                .temperature(0.2)
+                .build();
+    }
+
+    @Override
+    public ToolResult afterToolCall(
+            ToolCallContext ctx, AgentTool tool, JsonObject args, ToolResult result) {
+        log.info("tool={} error={} durationMs={}",
+                tool.definition().name(), result.isError(), result.duration().toMillis());
+        return result;
     }
 }
 ```
 
-反射工具入口不替代业务服务校验。写操作应加审批要求或在 guardrail 中执行授权前置检查。
+此外还提供 `transformContext`（裁剪/改写发送给模型的历史）、`afterTurn`（一轮结束后决定是否继续）和 `observeRun`（挂入运行级事件订阅者）。
 
-[HITL 审批](/core/hitl-approval) · [Spring Boot 工具扫描](/guide/spring-boot)
+## 大输出保护
+
+单个工具如果一次性返回几百 KB 日志，很快就会塞满上下文。默认 `DefaultToolOutputProjector` 会在 **64 KiB / 2,000 行**处按 UTF-8 字符边界安全裁剪，保留**开头 + 结尾**并附上截断提示。只有明确需要全文的工具才设置 `prunable = false`。
+
+[HITL 人工审批](/core/hitl-approval) · [MCP 远程工具](/integrations/mcp)

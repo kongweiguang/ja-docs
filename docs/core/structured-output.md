@@ -2,47 +2,86 @@
 
 # 强类型结构化输出
 
-`OutputContract<T>` 把稳定 id、Java 结果类型、Draft 2020-12 JSON Schema、策略和最大纠错次数绑定在一起。有效结果先完成 schema 校验，再解码到 `T`；非法候选不会作为有效值返回。
+做工单分类、信息抽取、故障归因时，我们通常不想要一段自由发挥的文本，而是想直接拿到一个合法的 Java Record。Ja 的 `OutputContract<T>` 会自动生成 JSON Schema、校验模型输出，并在出错时做有限次数的自纠错。
 
-## 策略
+## 最简示例：直接输出 Java Record
 
-| `OutputStrategyMode` | 行为 |
-| --- | --- |
-| `AUTO` | 根据模型能力与工具可用性选择原生 JSON Schema 或合成工具回退 |
-| `NATIVE_JSON_SCHEMA` | 强制 provider 原生 JSON Schema response format |
-| `TOOL_FALLBACK` | 通过合成工具收集结构化候选 |
-
-`AUTO` 只在原生格式不受支持、且 provider 报告可识别的格式客户端错误时回退；鉴权、限流、传输错误不会被当成格式不支持而重试另一条路径。
-
-## 定义和调用
+用 `OutputContracts.forRecord(...)` 不需要手写 JSON Schema：
 
 ```java
-record IncidentReport(String severity, String summary) {}
+import io.github.kongweiguang.ja.agent.application.OutputContracts;
+import io.github.kongweiguang.ja.agent.domain.output.OutputContract;
+import io.github.kongweiguang.ja.agent.domain.output.StructuredAgentRun;
+import io.github.kongweiguang.ja.ai.domain.model.UserMessage;
 
-OutputContract<IncidentReport> contract = new OutputContract<>(
-        "incident_report_v1",
-        IncidentReport.class,
-        incidentSchema,
-        OutputStrategyMode.AUTO,
-        2);
+public record IncidentReport(String severity, String summary) {}
+
+OutputContract<IncidentReport> contract =
+        OutputContracts.forRecord("incident_report_v1", IncidentReport.class);
 
 StructuredAgentRun<IncidentReport> run = session.promptStructured(
-        UserMessage.text("Analyze the timeout incident."), contract);
+        UserMessage.text("分析这段报错：数据库连接池耗尽导致下单超时 5 秒。"),
+        contract);
+
 IncidentReport report = run.structuredResult()
-        .toCompletableFuture().join().value();
+        .toCompletableFuture().join()
+        .value();
+
+System.out.println(report.severity()); // 例如 HIGH
+System.out.println(report.summary());  // 结构化摘要
 ```
 
-`incidentSchema` 是应用构造的 Ja `JsonObject`。contract id 限制为 1–128 个 ASCII 字母、数字、点、下划线或连字符；纠错上限为 0–5。用版本化 id 表达持久化契约变化。
+结构化输出和工具可以同时用：Agent 会先调用工具查完数据，最后按契约返回合法的 `IncidentReport`。
 
-## 有界自纠错与恢复
+## 三种策略怎么选？
 
-候选按 schema 校验。拒绝的候选可在 contract 设定预算内反馈给模型修正；超出预算时运行以结构化输出错误结束。重启后恢复 structured run 时，调用方提供的 contract id 和 fingerprint 必须与持久化值匹配；Ja 不会从存储的字符串加载任意 Java 类。
+```text
+session.promptStructured(msg, contract)
+   │
+   ├─ NATIVE_JSON_SCHEMA ──► 直接通过协议原生 response_format 下发 schema
+   ├─ TOOL_FALLBACK      ──► 注入合成工具收集候选 JSON
+   └─ AUTO（默认）        ──► 先按模型能力走原生；仅在协议报「不支持格式」时回退到工具模式
+```
+
+| `OutputStrategyMode` | 适用场景 |
+| --- | --- |
+| `AUTO`（默认） | 绝大多数业务场景；鉴权、限流、网络错误不会误触发回退 |
+| `NATIVE_JSON_SCHEMA` | 明确知道目标模型支持原生 JSON Schema |
+| `TOOL_FALLBACK` | 模型端点不支持原生 schema，或者和工具并发使用时更稳定 |
+
+## 自定义 Schema 与自纠错
+
+如果不想绑死 Java Record，或者要自己控制 schema 细节和重试次数，可以用 `OutputContracts.json(...)` 或 `OutputContracts.of(...)`：
 
 ```java
-var run = session.promptStructured(
-        UserMessage.text("Summarize the incident as JSON."), contract, "ticket-42-summary-v1");
+JsonObject schema = JsonObject.builder()
+        .put("type", "object")
+        .put("properties", JsonObject.builder()
+                .put("sentiment", JsonObject.builder()
+                        .put("type", "string")
+                        .put("enum", List.of("positive", "neutral", "negative"))
+                        .build())
+                .build())
+        .put("required", List.of("sentiment"))
+        .build();
+
+OutputContract<JsonObject> contract = OutputContracts.json(
+        "sentiment_v1", schema, OutputStrategyMode.AUTO, 2); // 最多自纠错 2 次（允许 0–5）
 ```
 
-operation key 可让相同请求幂等重试，但只能复用同一 contract 身份和 schema fingerprint。模型返回 null、无效 JSON 或不匹配类型时，不要绕过校验把原始文本强转成业务对象。
+模型输出的 JSON 不符合 Draft 2020-12 Schema 时，Ja 会把具体校验错误喂回模型修正；超出纠错预算则以结构化输出错误结束，绝不把非法文本强转成业务对象。
 
-[模型能力路由](/core/models-and-streaming) · [会话幂等与恢复](/core/sessions-and-tree)
+## 幂等与重启恢复
+
+```java
+// 传入 operationKey，相同请求重试会复用同一运行
+var run = session.promptStructured(
+        UserMessage.text("汇总工单 42"), contract, "ticket-42-summary-v1");
+
+// 服务重启后按 runId 恢复（contract id 和 schema fingerprint 必须与落盘一致）
+var restored = session.restoreStructured(run.runId(), contract);
+```
+
+契约字段变化时请升级 id（如 `incident_report_v2`），Ja 不会从数据库字符串动态加载任意 Java 类。
+
+[模型与流式协议](/core/models-and-streaming) · [会话幂等与恢复](/core/sessions-and-tree)

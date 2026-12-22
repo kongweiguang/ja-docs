@@ -2,43 +2,86 @@
 
 # Skills：按需加载 `SKILL.md`
 
-`ja-agent-skills` 将一个或多个 `SkillSource` 汇入 `SkillCatalog`。`SkillsExtension` 只把可见 skill 的名称和描述放进 prompt；Markdown 正文留在来源中，由只读 `read_skill` 工具按需读取。
+写给 Agent 的领域操作手册（比如故障排查步骤、代码审查清单、SQL 规范）往往很长。如果每次对话都全塞进 system prompt，既浪费 token 又干扰注意力。`ja-agent-skills` 采用**渐进式加载**：平时只把简短目录注入提示词，模型真需要时再调用 `read_skill` 读取完整正文。
 
-## 来源类型
+## 1. 添加依赖
 
-| Source | 内容位置 | 常见用途 |
-| --- | --- | --- |
-| `FileSystemSkillSource` | 服务配置目录 | 可独立更新的团队技能 |
-| `ClasspathSkillSource` | classpath 资源 | 随应用版本发布的固定技能 |
-| `InMemorySkillSource` | 应用构造的内存内容 | 测试与动态生成目录 |
+::: code-group
 
-```java
-SkillsExtension skills = new SkillsExtension(
-        new FileSystemSkillSource(Path.of("skills")));
+```xml [Maven]
+<dependency>
+  <groupId>io.github.kongweiguang</groupId>
+  <artifactId>ja-agent-skills</artifactId>
+  <version>0.3.0</version>
+</dependency>
 ```
 
-`SkillsExtension` 作为 runtime extension 提供 `read_skill`，目录正文不随每次模型请求全部注入，控制 token 消耗并保留按需访问边界。
+```kotlin [Gradle Kotlin DSL]
+dependencies {
+    implementation("io.github.kongweiguang:ja-agent-skills:0.3.0")
+}
+```
 
-## 文件格式
+:::
 
-一个 Markdown skill 文件以 YAML frontmatter 开始；`name` 与 `description` 为必需字段，关闭 frontmatter 后接 Markdown 正文：
+## 2. 写一个 `SKILL.md`
+
+每个 Skill 是一个带 YAML frontmatter 的 Markdown 文件，放在 `skills/<skill-name>/SKILL.md`：
 
 ```markdown
 ---
 name: incident-triage
-description: Steps for investigating a production incident.
+description: 线上故障排查步骤：收集告警、核对版本和检查错误率。
 ---
 
-# Incident triage
+# 线上故障排查
 
-1. Capture the alert, deployment revision, and affected tenant scope.
-2. Check service health and recent error rates before proposing a change.
+1. 记录告警时间、部署版本和受影响的租户范围。
+2. 先检查服务健康状态与最近 15 分钟错误率，不要在定位前直接回滚。
+3. 将排查结论按「现象 / 根因 / 建议动作」输出。
 ```
 
-名称是稳定的 skill 标识；描述用于帮助模型判断何时加载完整指南。不要把密码、token 或个人数据放进 frontmatter 或正文。文件按 UTF-8 解析，解析器为输入大小和 YAML 结构设置了边界。
+`name` 是稳定标识，`description` 决定模型什么时候会想到去读取它，写得越具体越好。不要在 Skill 文件里放密码或用户隐私。
 
-::: tip 目录最小化
-将可用 skill 的 description 写成短而可区分的摘要；正文只在当前任务匹配时读取。对动态文件系统 source 限制目录权限，并把它视为应用配置输入。
-:::
+## 3. 接入运行时
 
-[工具 schema 与输出约束](/core/tools-and-guardrails) · [MCP 集成](/integrations/mcp)
+```java
+import io.github.kongweiguang.ja.agent.Ja;
+import io.github.kongweiguang.ja.agent.application.AgentRuntime;
+import io.github.kongweiguang.ja.skills.application.SkillsExtension;
+import io.github.kongweiguang.ja.skills.infrastructure.FileSystemSkillSource;
+import java.nio.file.Path;
+
+SkillsExtension skills = new SkillsExtension(
+        new FileSystemSkillSource(Path.of("skills")));
+
+try (AgentRuntime runtime = Ja.agent()
+        .model(model)
+        .extension(skills)
+        .build()) {
+    // 系统提示词只包含 skill 名称 + 描述；模型按需调用 read_skill 读取正文
+    var result = runtime.openSession()
+            .prompt("线上订单服务突然 502 了，帮我按规范排查。")
+            .result().toCompletableFuture().join();
+    System.out.println(result.finalMessage().text());
+}
+```
+
+支持三种来源，在 Spring Boot / Solon 中注册为 `AgentExtension` Bean 即可自动挂载：
+
+| 来源类 | 内容位置 | 适用场景 |
+| --- | --- | --- |
+| `FileSystemSkillSource` | 外部目录 | 团队可独立热更新的操作手册 |
+| `ClasspathSkillSource` | `src/main/resources` | 随应用发版打包的固定技能 |
+| `InMemorySkillSource` | 内存字符串 | 单元测试或动态生成目录 |
+
+## 它的工作流程
+
+```text
+启动时：扫描 Skill 目录 ──► 仅注入 [name + description] 到系统提示词
+运行时：用户提问命中某技能 ──► 模型调用只读工具 read_skill("incident-triage") ──► 按正文步骤执行
+```
+
+解析器按 UTF-8 字节读取，并对文件大小和 YAML 节点数设置了上限，避免异常文件拖垮内存。
+
+[MCP 集成](/integrations/mcp) · [工具与安全守卫](/core/tools-and-guardrails)

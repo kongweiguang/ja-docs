@@ -2,48 +2,123 @@
 
 # 模型路由与流式协议
 
-## `ModelRef` 是路由，不是凭据
+Ja 用 `ModelRef` 描述「调哪个接口、哪个模型、用哪个凭据 ID」，业务代码不直接碰供应商 SDK，也不把明文 API Key 写进配置对象。
 
-`io.github.kongweiguang.ja.ai.domain.model.ModelRef` 保存 `provider`、`model`、`api`、完整 endpoint、`credentialId`、兼容选项与模型能力。它不接收明文密钥。
+## 切换模型供应商
 
-| 工厂 | 协议 | credential id |
+内置三个原生 SSE 协议适配器（OpenAI Completions、OpenAI Responses、Anthropic Messages）和一个零凭据 `mock` 适配器：
+
+::: code-group
+
+```java [DeepSeek / 兼容网关]
+// 只要兼容 OpenAI Chat Completions，都可以用 openAiCompatible
+// baseUrl 会自动补 /chat/completions（传入完整路径时不会重复拼接）
+ModelRef deepseek = ModelRef.openAiCompatible(
+        "deepseek",
+        "deepseek-chat",
+        "https://api.deepseek.com/v1",
+        "DEEPSEEK_API_KEY");
+```
+
+```java [OpenAI]
+// Chat Completions 协议，读取 OPENAI_API_KEY
+ModelRef gpt = ModelRef.openAi("gpt-4.1-mini");
+
+// Responses API 协议，读取 OPENAI_API_KEY
+ModelRef gptResponses = ModelRef.openAiResponses("gpt-4.1-mini");
+```
+
+```java [Anthropic Claude]
+// Messages 协议，读取 ANTHROPIC_API_KEY
+ModelRef claude = ModelRef.anthropic("claude-sonnet-4-5");
+```
+
+```java [本地 Ollama / vLLM]
+ModelRef local = ModelRef.openAiCompatible(
+        "ollama",
+        "qwen2.5",
+        "http://localhost:11434/v1",
+        "OLLAMA_API_KEY");
+```
+
+```java [单元测试 Mock]
+ModelRef mock = ModelRef.mock("unit-test");
+```
+
+:::
+
+| 工厂方法 | 协议标识（`api`） | 默认读取的凭据 ID |
 | --- | --- | --- |
 | `ModelRef.openAi(model)` | `openai-completions` | `OPENAI_API_KEY` |
 | `ModelRef.openAiResponses(model)` | `openai-responses` | `OPENAI_API_KEY` |
 | `ModelRef.anthropic(model)` | `anthropic-messages` | `ANTHROPIC_API_KEY` |
-| `ModelRef.openAiCompatible(provider, model, baseUrl, credentialId)` | OpenAI Completions 兼容协议 | 调用方提供 |
-| `ModelRef.mock(model)` | 本地 `mock` 协议 | 无 |
+| `ModelRef.openAiCompatible(provider, model, baseUrl, credId)` | `openai-completions` | 你传入的 `credId` |
+| `ModelRef.mock(model)` | `mock` | 无 |
 
-兼容工厂会在 base URL 后补 `/chat/completions`，传完整 route 时不会重复追加。不同 API 形态使用不同 provider adapter；不要只因供应商名称相同就假设它实现了同一协议。
+## 自定义凭据解析（`CredentialResolver`）
 
-`CredentialResolver` 是 `io.github.kongweiguang.ja.ai.domain.spi` 下的函数式接口：`Optional<String> resolve(String credentialId)`。建议按租户和部署环境在 resolver 内接 Secret Manager，并确保解析出的 secret 不进入日志、模型事件或异常消息。
+默认从环境变量读取凭据（`Credentials.fromEnvironment()`）。如果密钥放在 Vault、Nacos 或 KMS 里，只需实现一个函数式接口：
 
-## 协议适配
+```java
+import io.github.kongweiguang.ja.ai.domain.spi.CredentialResolver;
+import io.github.kongweiguang.ja.ai.domain.spi.Credentials;
+import java.util.Optional;
 
-Ja 0.3.0 内置：
+CredentialResolver resolver = credentialId ->
+        Optional.ofNullable(secretManager.getSecret(credentialId));
 
-- OpenAI Chat Completions (`openai-completions`)
-- OpenAI Responses (`openai-responses`)
-- Anthropic Messages (`anthropic-messages`)
-- 零凭据 Mock (`mock`)
+// 也可以组合多个来源：先查 KMS，再回退环境变量
+CredentialResolver chained = Credentials.composite(resolver, Credentials.fromEnvironment());
 
-OpenAI-compatible 网关（例如 DeepSeek）使用 Completions 适配器，并通过 `ModelRef` 指明 endpoint 与 credential id。每个协议映射都保留 Ja 的公共消息、工具调用和流式事件模型。
+AgentRuntime runtime = Ja.agent()
+        .model(model)
+        .credentialResolver(chained)
+        .build();
+```
 
-## `EventStream` 生命周期
+解析出来的密钥只用于构造 HTTP 请求头，不会写入 `ModelRef`、事件流、日志或异常信息。
 
-`EventStream<E, R>` 提供 `subscribe` / `onEvent`、`historySince(afterSequence)`、`result()`、`cancel(reason)` 和 `close()`。订阅时会先重放保留历史，再接续实时事件。每个 subscriber queue 与 replay history 都有限；发布不等待单个订阅者，达到订阅者上限时通过慢消费者异常关闭该订阅。
+## 消费流式事件（`EventStream`）
 
-取消沿调用链传到模型生产任务。`cancel` 可重复调用，第一次会触发生产取消并结束 observer；最终结果 stage 会以失败或取消状态结束。关闭单个订阅只释放该订阅资源，不自动取消 AgentRun。
+每次 `prompt(...)` 都会返回一个 `AgentRun`，通过 `run.events()` 获取 `EventStream<AgentEvent, AgentResult>`。订阅时会**先回放保留的历史事件，再无缝接续实时事件**：
 
-::: warning 区分取消对象
-HTTP/SSE 客户端断开时，通常只应关闭它的流订阅。只有业务请求明确取消运行时，才调用 run 的 abort/cancel 路径。
+```java
+import io.github.kongweiguang.ja.agent.domain.event.AgentEvent;
+import io.github.kongweiguang.ja.ai.domain.stream.AssistantMessageEvent;
+
+try (AutoCloseable sub = run.events().onEvent(sequenced -> {
+    long seq = sequenced.sequence(); // 单调递增序号，适合做断线重连游标
+    switch (sequenced.event()) {
+        case AgentEvent.MessageDelta delta -> {
+            switch (delta.delta()) {
+                case AssistantMessageEvent.TextDelta t -> System.out.print(t.delta());
+                case AssistantMessageEvent.ThinkingDelta th -> System.out.print(th.delta());
+                case AssistantMessageEvent.ToolCallEnd tc ->
+                        System.out.println("\n[准备调用] " + tc.toolCall().name());
+                default -> {
+                }
+            }
+        }
+        case AgentEvent.ToolExecutionStart start ->
+                System.out.println("[执行中] " + start.toolName());
+        case AgentEvent.ToolExecutionEnd end ->
+                System.out.println("[已完成] " + end.toolName());
+        case AgentEvent.RunSuspended s ->
+                System.out.println("[等待审批] batchId=" + s.batchId());
+        case AgentEvent.RunCompleted c ->
+                System.out.println("\n[结束] tokens=" + c.result().totalUsage().totalTokens());
+        case AgentEvent.RunFailed f ->
+                System.err.println("\n[失败] " + f.error().getMessage());
+        default -> {
+        }
+    }
+})) {
+    run.result().toCompletableFuture().join();
+}
+```
+
+::: warning 区分「关闭订阅」和「取消运行」
+HTTP / SSE 客户端断开时，只需要关闭订阅句柄 `sub.close()`，后台 `AgentRun` 会继续执行并保留事件历史，方便客户端重连续传。只有用户明确点了「停止生成」，才应该调用 `run.abort("user cancelled")`。
 :::
 
-## 路由检查清单
-
-1. `api` 与 endpoint path 对应同一协议。
-2. credential id 由可信 resolver 解析，且该租户只能取到自己的凭据。
-3. endpoint 需要的模型能力（工具、结构化输出、多模态）在 `ModelCapabilities` 中如实声明。
-4. 兼容网关的错误码和流式终止帧经过真实环境验证。
-
-[快速开始](/guide/quickstart) · [Spring Boot 模型配置](/guide/spring-boot)
+[快速开始](/guide/quickstart) · [Spring Boot 模型配置](/guide/spring-boot) · [Solon 模型配置](/guide/solon)

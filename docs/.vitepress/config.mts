@@ -97,6 +97,7 @@ export default defineConfig({
               { text: '快速开始', link: '/guide/quickstart' },
               { text: 'Spring Boot 集成', link: '/guide/spring-boot' },
               { text: 'Solon 集成', link: '/guide/solon' },
+              { text: 'AI 编程 Skill', link: '/guide/ai-skill' },
             ],
           },
           {
@@ -162,6 +163,7 @@ export default defineConfig({
               { text: 'Quickstart', link: '/en/guide/quickstart' },
               { text: 'Spring Boot', link: '/en/guide/spring-boot' },
               { text: 'Solon', link: '/en/guide/solon' },
+              { text: 'AI Coding Skill', link: '/en/guide/ai-skill' },
             ],
           },
           {

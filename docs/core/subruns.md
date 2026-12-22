@@ -2,29 +2,67 @@
 
 # 子任务协作（Sub-run）
 
-Sub-run 将工作委派到子会话和独立 `AgentRun`，而不是把每个子任务塞进父会话的同一条历史。子任务得到创建时冻结的上下文种子；之后父会话变化不会改变该快照。
+遇到大任务时，把所有排查日志和中间推理都塞进主会话，上下文很快会又长又乱。Ja 的 Sub-run 可以从当前会话派生一个**独立子会话和独立 `AgentRun`**，干完活只把摘要结果交回父任务。
 
-## 策略边界
+## 隔离原则
 
-`SubRunPolicy` 包含 `maxDepth`、`maxConcurrentChildren`、`inheritAttachments` 和 `allowedTools`。默认深度为 2、每个 parent run 最多 4 个并发 child，附件默认不继承。正深度必须配置至少一个并发槽；深度与并发上限在创建 child session 前检查。
+子任务创建时会拿到一份**冻结的上下文种子**（也可以选择完全不继承上下文）；之后父会话的变化不会影响子任务，子任务产生的大量中间工具输出也不会污染父会话。
 
-| 控制 | 作用 |
-| --- | --- |
-| 最大深度 | 限制 child 递归继续委派 |
-| 并发上限 | 控制单个 parent run 的活动 child 数 |
-| 工具 allowlist | 空集合继承 parent tools；非空时只暴露指定工具 |
-| 附件继承 | 仅在策略显式允许且 parent attachment 已授权时传递 |
-| 取消 | parent 结束或取消时可联动处理活动 children |
+```text
+父会话 (parentRunId)
+  ├── 子任务 A (独立 SessionKey / 历史 / 队列 / 事件流) ──► 仅返回摘要结果
+  └── 子任务 B (独立 SessionKey / 历史 / 队列 / 事件流) ──► 仅返回摘要结果
+```
 
-## 两种入口
+## 方式 1：让模型自己委派（`delegate_subtask`）
 
-- 内置工具 `delegate_subtask` 让模型按工具 schema 委派；运行结束后可取回 child 结果。
-- 应用代码可用 `AgentSession.spawnChild(...)` 创建 child handle，以明确的 `ChildRunRequest` 提供任务、工具和隔离策略。
+打开 `enableSubtaskTool(true)` 并配置 `SubRunPolicy`，模型就能在需要时自动调用内置的 `delegate_subtask` 工具：
 
-每个 child 拥有独立 SessionKey、历史、运行队列和事件流；结果通过 child handle 汇回父任务。不要在 child 里默认开放 parent 的全部敏感工具；为 `allowedTools` 设置最小集合，并把子任务输入当作跨权限边界数据重新审查。
+```java
+import io.github.kongweiguang.ja.agent.Ja;
+import io.github.kongweiguang.ja.agent.application.AgentRuntime;
+import io.github.kongweiguang.ja.agent.domain.subrun.SubRunPolicy;
+import java.util.Set;
 
-::: tip 显式启用模型委派
-配置 sub-run 上限并不自动等于向模型暴露委派工具。Starter 的 `ja.agent.subrun.enable-subtask-tool` 控制内置工具是否注册；纯 Java builder 也提供对应开关。
+SubRunPolicy policy = new SubRunPolicy(
+        2,                        // maxDepth：最多嵌套 2 层
+        4,                        // maxConcurrentChildren：单个父运行最多 4 个并发子任务
+        false,                    // inheritAttachments：默认不继承父附件
+        Set.of("read_log"));      // allowedTools：最小权限白名单（空集合表示继承父工具）
+
+AgentRuntime runtime = Ja.agent()
+        .model(model)
+        .toolsFromObject(myTools)
+        .subRunPolicy(policy)
+        .enableSubtaskTool(true)
+        .build();
+```
+
+在 Spring Boot / Solon 中对应配置 `ja.agent.subrun.*`（其中 `enable-subtask-tool: true` 默认关闭，需要显式打开）。
+
+## 方式 2：在业务代码里显式派生
+
+如果你的编排逻辑想由 Java 代码控制，直接调用 `session.spawnChild(...)`：
+
+```java
+import io.github.kongweiguang.ja.agent.domain.subrun.ChildRunHandle;
+import io.github.kongweiguang.ja.agent.domain.subrun.ChildRunRequest;
+
+// 隔离上下文的子任务（也可以用 ChildRunRequest.of("...") 继承冻结后的父上下文快照）
+ChildRunHandle child = session.spawnChild(
+        parentRun.runId(),
+        ChildRunRequest.isolated("分析过去 1 小时的超时日志并总结 3 条可能根因。"));
+
+// 子任务有独立的事件流和取消方法
+// child.abort("不再需要该分析");
+
+var childResult = child.result().toCompletableFuture().join();
+System.out.println("子会话：" + child.sessionKey().sessionId());
+System.out.println("结果：" + childResult.summary());
+```
+
+::: tip 最小权限建议
+别默认给子任务开放父会话的全部写操作工具。通过 `SubRunPolicy.allowedTools` 只传它真正需要的只读工具，把子任务输出当作需要复核的数据。
 :::
 
-[运行时与队列](/core/runtime-and-loop) · [工具守卫](/core/tools-and-guardrails)
+[运行时与双层循环](/core/runtime-and-loop) · [工具与安全守卫](/core/tools-and-guardrails)

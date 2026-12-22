@@ -2,46 +2,59 @@
 
 # Ja 是什么？
 
-Ja 是一个纯 Java 21 后端 AI Agent 运行时。它把模型调用、工具执行、会话状态、审批和扩展组合成显式边界，适合需要长期运行、租户隔离和可审计流程的服务端应用。
+Ja 是一个用纯 Java 21 写的后端 AI Agent 运行时框架，开源协议为 Apache-2.0。它借鉴了 Pi 的双层循环与树形会话设计，目标很简单：**让你在熟悉的 Java 后端进程里，用清晰的接口跑起可控、可恢复、多租户隔离的 Agent。**
 
-## 设计取舍
+## 它解决什么问题？
 
-Ja 采用 Pi 风格的双层执行循环：内层循环处理模型产生的工具批次与 steering 消息；外层循环处理当前运行结束后的 follow-up 消息。会话记录为追加式树结构，分支只移动当前 tip，不复制整段历史。核心 API 使用 Java 类型和可替换端口，具体模型协议、持久化、MCP、Skills 与监控由独立模块接入。
+只接一个大模型 HTTP 接口很简单，但一旦上线做业务 Agent，很快就会碰到几件绕不开的事：
 
-| 方案 | 适用边界 | Ja 的差异 |
+- 模型要连续调好几个工具，怎么控制顺序、并发、参数校验和超大返回值？
+- 多用户同时对话，怎么做到同一会话不并发写乱、不同租户数据严格隔离？
+- 退款、删库这类敏感动作，怎么在真正执行前停下来等人工审批，批准后再接着跑？
+- 前端断网刷新，怎么让后台任务继续跑并从断点续传流式事件？
+- 换模型供应商（OpenAI / Anthropic / DeepSeek / 本地网关）时，怎么不把业务代码重写一遍？
+
+Ja 把这些能力收在核心运行时和几个按需引入的扩展模块里，不捆绑 Web 框架、数据库或厂商 AI SDK。
+
+| 方案 | 常见边界 | Ja 的做法 |
 | --- | --- | --- |
-| 厂商模型 SDK | 单一供应商 API 调用 | Ja 以协议适配器与 `ModelRef` 路由，业务代码不依赖厂商 SDK |
-| 进程外 Agent 运行时 | 能接受额外运行时和 IPC | Ja 的 Agent 核心在 JDK 21 进程内运行 |
-| 大型一体化 AI 平台 | 需要平台整套约定和组件 | Ja 将模型、状态、审批和可观测性拆为可选边界 |
-| Ja | Java 后端 Agent 服务 | 以显式状态、租户键、运行句柄和持久化端口组织长流程 |
+| 直接调厂商 SDK | 擅长单轮补全，缺少会话、工具批处理、审批与恢复 | 用 `ModelRef` 与内置协议适配器统一路由，核心零厂商 SDK |
+| 进程外 Python / Node Agent | 需要额外部署第二套运行时和 IPC 通信 | Agent 核心直接运行在 JDK 21 进程内，复用现有 Java 服务 |
+| 重型一体化 AI 平台 | 全家桶强绑定 Web、向量库与厂商 SDK | 模型、存储、MCP、Skills、监控与 Web Starter 全部按需拆开 |
+
+## 三种接入方式
+
+```text
+纯 Java 应用 ─────────── Ja.agent() ──────────┐
+Spring Boot 3.5 应用 ─── spring-boot-starter ─┼── ja-agent-core ── ja-ai ── HTTP 协议适配器
+Solon 4.1 应用 ───────── solon-starter ───────┘           │
+                                          ┌───────────────┼───────────────┬──────────────┐
+                                        JDBC             MCP            Skills     Observability
+```
+
+1. **纯 Java 应用**：只引 `ja-agent-core`，用 `Ja.agent()` 链式组装，零 Spring / Solon 依赖。
+2. **Spring Boot 3.5 服务**：引 `ja-agent-spring-boot-starter`，自动装配运行时、扫描 `@JaTool` Bean、提供可重连 `AgentSseBridge`。
+3. **Solon 4.1 服务**：引 `ja-agent-solon-starter`（可选加 `solon-web-sse`），通过 Solon SPI 自动装配并支持可重连 `SseEmitter`。
 
 ## 八模块全景
 
-| 模块 | 主要职责 |
+| 模块 | 一句话职责 |
 | --- | --- |
-| `ja-ai` | 模型与消息类型、OpenAI Completions / Responses、Anthropic Messages、Mock、附件和有界事件流 |
-| `ja-agent-core` | 双层循环、工具、会话树、审批、结构化输出、子任务、Memory 与 JSONL 存储 |
-| `ja-agent-store-jdbc` | JDBC SessionStore 与 ApprovalStore；支持 PostgreSQL、MySQL、H2 |
-| `ja-agent-mcp` | Streamable HTTP MCP 客户端、懒发现和远端工具适配 |
-| `ja-agent-skills` | `SKILL.md` 来源、简短目录注入和按需读取 |
-| `ja-agent-observability` | Micrometer 指标及 Observation 中间件 |
-| `ja-agent-spring-boot-starter` | Spring Boot 自动配置、`@JaTool` 扫描和 `AgentSseBridge` |
-| `ja-agent-solon-starter` | Solon SPI 自动配置、显式 `Props` 绑定、`@JaTool` 扫描与可选 `solon-web-sse` `AgentSseBridge` |
+| `ja-ai` | 模型路由、消息与附件类型、OpenAI Completions / Responses、Anthropic Messages、Mock 与有界 `EventStream` |
+| `ja-agent-core` | 双层循环、工具与守卫、树形会话（Memory / JSONL）、HITL 审批、结构化输出、子任务委派 |
+| `ja-agent-store-jdbc` | 多租户 JDBC 持久化适配器，支持 PostgreSQL 16、MySQL 8.4 与 H2（7 张 `ja_*` 表） |
+| `ja-agent-mcp` | Streamable HTTP MCP 客户端与远程工具懒发现扩展 |
+| `ja-agent-skills` | `SKILL.md` 技能源（文件系统 / Classpath / 内存）与按需读取工具 `read_skill` |
+| `ja-agent-observability` | 低基数 Micrometer 指标与 `Observation` 中间件 |
+| `ja-agent-spring-boot-starter` | Spring Boot `3.5.14` 自动装配、`@JaTool` 扫描与可重连 SSE 桥 |
+| `ja-agent-solon-starter` | Solon `4.1.1` SPI 自动装配、显式 `Props` 绑定、`@JaTool` 扫描与可选 `solon-web-sse` SSE 桥 |
 
-```text
-Spring Boot / Solon 应用 ── starter / SSE ─┐
-                                           ├── ja-agent-core ── ja-ai ── HTTP 协议适配器
-纯 Java 应用 ─────────────── Ja.agent() ───┘       │
-                                  ┌────────┼────────┬──────────┐
-                                JDBC      MCP     Skills   Observability
-```
+核心模块 `ja-ai` 和 `ja-agent-core` 不依赖 Spring、Solon 或 Micrometer；Maven Enforcer 会自动拦截厂商 AI SDK 和 Jackson 3。
 
-核心模块 `ja-ai` 和 `ja-agent-core` 不依赖 Spring、Solon 或 Micrometer。扩展模块通过端口和 `AgentExtension` / middleware 组合进运行时。
+## 版本与环境
 
-## 版本和要求
+- 当前版本：`0.3.0`（Apache-2.0），已发布到 Maven Central。
+- 运行环境：JDK 21+，编译目标 `--release 21`，无需 `--enable-preview`。
+- 完整坐标与依赖基线见[模块与依赖](/reference/modules-and-deps)。
 
-- Ja `0.3.0`，Apache-2.0。
-- JDK 21+，编译目标为 `--release 21`，不需要 preview flags。
-- Spring Boot Starter 基于 Spring Boot `3.5.14`，Solon Starter 基于 Solon `4.1.1`（`solon-web-sse` 为可选）；其他集成按需引入。
-
-[快速开始](/guide/quickstart) · [模块与依赖基线](/reference/modules-and-deps)
+[快速开始](/guide/quickstart) · [Spring Boot 集成](/guide/spring-boot) · [Solon 集成](/guide/solon) · [AI 编程 Skill](/guide/ai-skill)

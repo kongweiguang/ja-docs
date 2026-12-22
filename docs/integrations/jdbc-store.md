@@ -2,55 +2,84 @@
 
 # JDBC 持久化
 
-`ja-agent-store-jdbc:0.3.0` 为核心 SessionStore 和审批端口提供关系数据库适配器，支持 PostgreSQL 16、MySQL 8.4 与 H2。`JdbcSessionSchema.install(DataSource)` 可重复调用；会创建缺失的表、索引并核对 schema。
+开发时用内存或 `JsonlSessionStore` 很方便；一旦多实例部署、要支持审批挂起跨重启恢复和审计查询，就换成 `ja-agent-store-jdbc`。它支持 **PostgreSQL 16**、**MySQL 8.4** 与 **H2**。
 
-## 集成
+## 1. 添加依赖
+
+::: code-group
+
+```xml [Maven]
+<dependency>
+  <groupId>io.github.kongweiguang</groupId>
+  <artifactId>ja-agent-store-jdbc</artifactId>
+  <version>0.3.0</version>
+</dependency>
+```
+
+```kotlin [Gradle Kotlin DSL]
+dependencies {
+    implementation("io.github.kongweiguang:ja-agent-store-jdbc:0.3.0")
+}
+```
+
+:::
+
+数据库驱动和连接池（如 HikariCP、PostgreSQL JDBC Driver 或 MySQL Connector/J）由业务应用自行引入和管理。
+
+## 2. 建表并接入运行时
+
+`JdbcSessionSchema.install(dataSource)` 是幂等的：会自动创建缺失的表和索引，并核对 schema 完整性：
 
 ```java
+import io.github.kongweiguang.ja.agent.Ja;
+import io.github.kongweiguang.ja.agent.application.AgentRuntime;
+import io.github.kongweiguang.ja.agent.domain.session.SessionKey;
+import io.github.kongweiguang.ja.ai.domain.model.ModelRef;
+import io.github.kongweiguang.ja.store.jdbc.JdbcSessionSchema;
+import io.github.kongweiguang.ja.store.jdbc.JdbcSessionStore;
+import javax.sql.DataSource;
+
 JdbcSessionSchema.install(dataSource);
 JdbcSessionStore store = new JdbcSessionStore(dataSource);
 
 try (AgentRuntime runtime = Ja.agent()
-        .model(ModelRef.openAi("gpt-4.1-mini"))
+        .model(model)
         .sessionStore(store)
         .build()) {
     SessionKey key = new SessionKey("tenant-acme", "user-42", "session-001");
-    AgentSession session = runtime.openSession(key);
-    AgentRun run = session.prompt("Summarize our latest release.");
+    var result = runtime.openSession(key)
+            .prompt("帮我总结上一次部署记录。")
+            .result().toCompletableFuture().join();
+    System.out.println(result.finalMessage().text());
 }
 ```
 
-为 `DataSource` 单独配置连接池、TLS、健康检查和关闭策略。Ja 不替应用创建生产数据库连接池。
+在 Spring Boot 或 Solon 中，只需注册一个类型为 `SessionStore` 的 `@Bean`，Starter 就会自动用它替换默认的内存存储。
 
-## 七张表
+## 3. 七张表结构
 
-| 表 | 内容 |
+| 表名 | 存什么 |
 | --- | --- |
-| `ja_session` | 会话头、版本与 tip |
-| `ja_session_entry` | 追加式树条目和 payload |
-| `ja_session_operation` | operationKey 到 run 的幂等绑定 |
-| `ja_session_run` | run 状态、执行 owner / generation / lease 与结果元数据 |
-| `ja_approval_batch` | 冻结批次、continuation、revision、并发认领 |
-| `ja_approval_request` | 单个工具请求、决定、操作者和过期时间 |
-| `ja_session_attachment` | 租户作用域的附件元数据与二进制内容 |
+| `ja_session` | 会话头信息、版本号与当前 tip |
+| `ja_session_entry` | 只追加的树节点与消息 payload |
+| `ja_session_operation` | `operationKey` 到 `runId` 的幂等绑定 |
+| `ja_session_run` | 运行状态、执行 owner / lease 与结果元数据 |
+| `ja_approval_batch` | 冻结审批批、continuation、策略版本与并发认领 |
+| `ja_approval_request` | 单个工具审批请求、决策、操作者与过期时间 |
+| `ja_session_attachment` | 租户隔离的附件元数据与二进制内容 |
 
-每张表的主键包含 `(tenant_id, user_id)`；关联外键也沿用这两个分区列。会话、entry、run、审批、幂等键和 attachment id 因而不会跨租户碰撞。
+每张表的主键和外键都带有 `(tenant_id, user_id)` 复合分区列，从存储层杜绝跨租户碰撞。
 
-## 方言与大对象列
+## 4. 数据库方言差异
 
-| 数据库 | 附件列 | 大 JSON 列 | 关键语义 |
+| 数据库 | 附件列 | 大 JSON 列 | 注意事项 |
 | --- | --- | --- | --- |
-| PostgreSQL | `BYTEA` | `TEXT` | tenant/user 复合键 |
-| MySQL 8.4 | `LONGBLOB` | `LONGTEXT` | `utf8mb4_0900_bin`，NO PAD 比较语义 |
-| H2 | `BLOB` | `CLOB` | PostgreSQL compatibility mode 使用 `BINARY LARGE OBJECT` |
+| PostgreSQL 16 | `BYTEA` | `TEXT` | 复合租户主键 |
+| MySQL 8.4 | `LONGBLOB` | `LONGTEXT` | 使用 `utf8mb4_0900_bin`，避免末尾空格被比较为相等 |
+| H2 | `BLOB` | `CLOB` | PostgreSQL 兼容模式使用 `BINARY LARGE OBJECT` |
 
-MySQL 的 `utf8mb4_0900_bin` 避免把末尾空格不同的 Java 标识符比较成相同值。schema verifier 会检查必需列、主外键、索引和大对象列容量。
+::: warning 测试数据库隔离
+运行 `ExternalJdbcDatabaseIT` 时会在每条用例前删除并重建全部 7 张 `ja_*` 表，务必只指向可随时销毁的测试库，并显式传入 `-Dja.jdbc.it.allowReset=true`。
+:::
 
-## 上线验证
-
-1. 使用与生产相同的数据库主版本、collation、连接参数和迁移权限运行验证。
-2. 在 disposable 数据库验证升级与恢复。外部 JDBC integration test 会重建七张 `ja_*` 表，不能指向共享或生产数据库。
-3. 核对租户复合键、唯一 operation key、run lease 与 approval claim 行为。
-4. 监测连接池等待、事务耗时、索引使用和附件增长；制定备份、保留和删除流程。
-
-[会话树和 CAS](/core/sessions-and-tree) · [上生产指南](/reference/production-guide)
+[会话树与 CAS](/core/sessions-and-tree) · [HITL 审批](/core/hitl-approval) · [上生产指南](/reference/production-guide)

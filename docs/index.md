@@ -46,6 +46,7 @@ features:
 - [5 行 Mock 快速运行](./guide/quickstart)
 - [Spring Boot 配置与 SSE](./guide/spring-boot)
 - [Solon 配置与 SSE](./guide/solon)
+- [AI 编程 Skill（SKILL.md）](./guide/ai-skill)
 - [上生产前的检查项](./reference/production-guide)
 
 ::: tip 版本范围

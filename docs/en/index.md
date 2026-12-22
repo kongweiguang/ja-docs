@@ -46,6 +46,7 @@ features:
 - [Run the zero-credential Mock quickstart](./guide/quickstart)
 - [Configure Spring Boot and SSE](./guide/spring-boot)
 - [Configure Solon and SSE](./guide/solon)
+- [AI Coding Skill (SKILL.md)](./guide/ai-skill)
 - [Prepare for production](./reference/production-guide)
 
 ::: tip Version scope

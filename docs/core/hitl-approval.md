@@ -2,45 +2,89 @@
 
 # HITL 人工审批挂起与恢复
 
-Ja 的 HITL 机制在工具调用前执行预检，并将需要审批的调用冻结为一个 approval batch。等待期间 AgentRun 挂起，工具代码不运行；审批决定通过后，原运行从已冻结的 continuation 恢复。
+退款、发邮件、改生产配置这类动作，不能让模型想调就调。Ja 内置了可持久化的 HITL（Human-in-the-Loop）审批机制：**在工具真正执行前冻结参数并挂起运行，等人工批准或拒绝后再无缝恢复同一个 `AgentRun`。**
 
-## 执行阶段
+## 状态流转
 
-1. 工具调用通过 JSON Schema、`ToolGuardrail` 和 `beforeToolCall` middleware。
-2. approval policy 判定调用是否需要人工决策。
-3. Ja 投影安全参数摘要、冻结原始参数与 continuation，并持久化批次。
-4. 运行释放当前执行槽并进入等待状态；此时没有待审批工具副作用。
-5. operator 提交该批次的决定。Ja 认领并校验批次版本、policy revision 和会话 CAS，再恢复同一个 run。
-6. 仅获批准的调用进入工具执行；拒绝决定以工具结果反馈给模型。
-
-## 核心类型与接口
-
-- `ApprovalPolicy`：请求时限、参数投影器和 `policyRevision`；`ApprovalPolicy.defaults()` 使用 24 小时与 `v1`。
-- `ApprovalBatchView` / `ApprovalSubmission`：呈现待处理批次并携带决定。
-- `session.pendingApprovals()`：查找待处理批次。
-- `session.resume(submission, operatorId)`：提交人工决定并取得恢复后的 `AgentRun`。
-- JDBC `ApprovalStore`：持久化冻结批次、逐工具请求、决定和认领租约。
-
-```java
-var run = session.prompt("Refund order ORD-1024 for 128.00");
-run.result().toCompletableFuture().join();
-
-session.pendingApprovals().ifPresent(batch -> {
-    // 从 batch.requests() 生成审核界面，并按批次要求构造 ApprovalSubmission。
-    ApprovalSubmission submission = collectDecision(batch);
-    AgentRun resumed = session.resume(submission, "operator-alice");
-    resumed.result().toCompletableFuture().join();
-});
+```text
+用户提问 ──► 模型请求调用敏感工具
+               └── 预检通过（Schema / Guardrail / beforeToolCall）
+                     └── 触发审批（@JaTool(requiresApproval=true) 或 GuardrailDecision.Ask）
+                           └── 冻结参数与上下文，落盘审批批，进入 WAITING_APPROVAL（零副作用）
+                                 ├── 人工批准 (APPROVE) ──► 恢复同一 run，执行工具并继续推理
+                                 ├── 人工拒绝 (DENY)    ──► 恢复同一 run，将拒绝原因反馈给模型
+                                 └── 超时过期 (EXPIRED) ──► 禁止继续执行
 ```
 
-`collectDecision` 代表应用自己的 UI / API 输入适配器，需校验操作者权限后再建立 submission。不要接受客户端提供的冻结参数来替换服务端批次内容。
+## 完整示例
 
-## 过期和并发认领
+有两种方式让工具进入审批：在方法上标 `@JaTool(requiresApproval = true)`，或者在 `ToolGuardrail` 里根据参数动态返回 `new GuardrailDecision.Ask("原因")`（例如金额超过 100 元才审批）。
 
-每个审批请求有 `expiresAt`。runtime 定期扫描过期记录；过期批次不能再继续执行。恢复时 store 对批次执行版本与 lease 认领，重复提交、并发 operator 和过期请求都通过持久化状态做幂等判定。
+```java
+import io.github.kongweiguang.ja.agent.Ja;
+import io.github.kongweiguang.ja.agent.application.AgentRuntime;
+import io.github.kongweiguang.ja.agent.application.AgentSession;
+import io.github.kongweiguang.ja.agent.domain.approval.ApprovalBatchView;
+import io.github.kongweiguang.ja.agent.domain.approval.ApprovalDecision;
+import io.github.kongweiguang.ja.agent.domain.approval.ApprovalPolicy;
+import io.github.kongweiguang.ja.agent.domain.approval.ApprovalSubmission;
+import io.github.kongweiguang.ja.agent.domain.approval.ApprovalView;
+import io.github.kongweiguang.ja.agent.domain.run.AgentRun;
+import io.github.kongweiguang.ja.agent.domain.tool.JaParam;
+import io.github.kongweiguang.ja.agent.domain.tool.JaTool;
+import java.math.BigDecimal;
 
-::: warning 审批策略版本
-调整哪些工具需要审批或参数解释方式时更新 `policyRevision`。已冻结批次会检查持久化 revision，防止用新策略误解释旧授权。
+public class RefundTools {
+    @JaTool(
+            name = "refund_order",
+            description = "为指定订单发起退款",
+            requiresApproval = true)
+    public String refundOrder(
+            @JaParam(description = "订单编号") String orderId,
+            @JaParam(description = "退款金额（元）") BigDecimal amount) {
+        return "已退款 " + orderId + "：" + amount + " 元";
+    }
+}
+
+try (AgentRuntime runtime = Ja.agent()
+        .model(model)
+        .toolsFromObject(new RefundTools())
+        .approvalPolicy(ApprovalPolicy.defaults()) // 默认 24 小时过期，policyRevision = "v1"
+        .build()) {
+    AgentSession session = runtime.openSession(key);
+
+    // 1. 发起对话：触发退款工具时会在此挂起，工具代码还不会执行
+    AgentRun run = session.prompt("订单 ORD-1024 商品破损，帮我退款 128 元。");
+    run.result().toCompletableFuture().join();
+
+    // 2. 查询待审批批次，渲染给管理员审核
+    session.pendingApprovals().ifPresent((ApprovalBatchView batch) -> {
+        for (ApprovalView view : batch.approvals()) {
+            System.out.println("待审批工具：" + view.request().toolName());
+            System.out.println("审批原因：" + view.request().reason());
+            System.out.println("参数摘要：" + view.request().argumentSummary());
+
+            // 3. 管理员确认后提交决定（APPROVE 或 DENY），恢复同一个 run
+            ApprovalSubmission submission = new ApprovalSubmission(
+                    view.request().approvalId(),
+                    batch.expectedSessionVersion(),
+                    ApprovalDecision.APPROVE,
+                    "财务已核对破损照片");
+            AgentRun resumed = session.resume(submission, "operator-alice");
+            System.out.println(resumed.result().toCompletableFuture().join().finalMessage().text());
+        }
+    });
+}
+```
+
+::: warning 安全提醒
+`batch.approvals()` 中的参数摘要会按严格白名单脱敏展示。前端提交审批决定时只应传 `approvalId`、`decision` 和 `reason`，**不要**让客户端回传并替换服务端已冻结的工具参数。
 :::
 
-[工具预检和 Guardrail](/core/tools-and-guardrails) · [JDBC 审批表](/integrations/jdbc-store)
+## 过期、并发认领与策略版本
+
+- 每个审批请求自带 `expiresAt`；过期批次无法再被批准执行。可定期调用 `session.expireApprovals(Instant.now())` 或交给 runtime 的过期调度器处理。
+- 提交决定时携带 `expectedSessionVersion`，存储层通过乐观锁和 lease 保证两个人同时点「批准」时只有一次生效。
+- 如果修改了哪些工具需要审批或参数含义，请同步提升 `ApprovalPolicy` 的 `policyRevision`（例如 `"v1"` → `"v2"`），防止用新策略误解释旧的冻结批次。
+
+[工具与安全守卫](/core/tools-and-guardrails) · [JDBC 审批表](/integrations/jdbc-store)

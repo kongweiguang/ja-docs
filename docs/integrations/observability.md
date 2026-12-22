@@ -2,37 +2,72 @@
 
 # Micrometer 可观测性
 
-`ja-agent-observability` 提供 `JaObservability.middleware(...)`，把 Agent 运行事件转换为 Micrometer metrics 与可选 Observation。它不要求核心模块依赖 Micrometer。
+上线后你需要知道：每秒跑了多少个任务、哪个模型最慢、花了多少 token、有多少运行正卡在人工审批。引入 `ja-agent-observability` 就能把这些事件自动转成 Micrometer 指标和可选的 `Observation` 追踪。
 
-```java
-AgentMiddleware metrics = JaObservability.middleware(meterRegistry);
-AgentMiddleware traced = JaObservability.middleware(
-        meterRegistry, observationRegistry, JaObservabilityOptions.defaults());
+## 1. 添加依赖
+
+::: code-group
+
+```xml [Maven]
+<dependency>
+  <groupId>io.github.kongweiguang</groupId>
+  <artifactId>ja-agent-observability</artifactId>
+  <version>0.3.0</version>
+</dependency>
 ```
 
-## 指标
+```kotlin [Gradle Kotlin DSL]
+dependencies {
+    implementation("io.github.kongweiguang:ja-agent-observability:0.3.0")
+}
+```
 
-核心 meter 名称以 `ja.agent.` 开头：
-
-| 指标 | 类型 / 含义 |
-| --- | --- |
-| `ja.agent.run`, `ja.agent.run.duration` | run 终态计数与活跃执行耗时（审批等待不计入） |
-| `ja.agent.run.active`, `ja.agent.run.waiting` | 执行中、等待审批的 gauge |
-| `ja.agent.turn`, `ja.agent.turn.duration` | turn 结果计数与耗时 |
-| `ja.agent.model.call`, `ja.agent.model.duration`, `ja.agent.model.tokens` | 模型调用、耗时及 input / output / cache / reasoning / total token 维度 |
-| `ja.agent.tool.call`, `ja.agent.tool.duration` | 工具调用结果与耗时 |
-| `ja.agent.approval.requested`, `ja.agent.approval.resolved`, `ja.agent.approval.wait.duration` | 审批请求、决定及等待时间 |
-| `ja.agent.output.correction` | 结构化输出纠错次数 |
-| `ja.agent.subrun` | 子任务终态计数 |
-
-## 控制标签基数
-
-Provider、model、tool name、outcome、api 和 strategy 等标签经过 allowlist 归一化；不把 session id、tenant id、原始错误文字或 prompt 内容写入标签。允许列表在 `JaObservabilityOptions` / Starter `ja.agent.observability.*` 中配置。默认指标启用；Observation tracing 默认关闭。计时直方图需显式开启。
-
-重启恢复后可用 concrete `ObservabilityMiddleware.initializeWaitingRuns(count)` 从持久化快照恢复等待 gauge。监控 exporter 异常被限制在 middleware 内，不传播到 Agent 主流程。
-
-::: info Observation 与指标
-可以只装 `MeterRegistry` 做指标；传入 `ObservationRegistry` 后还可创建调用上下文追踪。是否导出 trace 由部署中的 Observation handler 配置决定。
 :::
 
-[生产检查](/reference/production-guide) · [Spring 属性表](/guide/spring-boot)
+## 2. 接入方式
+
+- **Spring Boot / Solon Starter**：只要 classpath 上有 `ja-agent-observability` 且容器里存在 `MeterRegistry` Bean，Starter 会**自动挂载**，无需手写代码。
+- **纯 Java 应用**：直接挂进 middleware：
+
+```java
+import io.github.kongweiguang.ja.agent.Ja;
+import io.github.kongweiguang.ja.agent.application.AgentRuntime;
+import io.github.kongweiguang.ja.observability.JaObservability;
+import io.github.kongweiguang.ja.observability.JaObservabilityOptions;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
+
+// 只要指标
+AgentRuntime runtime = Ja.agent()
+        .model(model)
+        .middleware(JaObservability.middleware(meterRegistry))
+        .build();
+
+// 同时开启指标 + Observation 追踪
+AgentRuntime tracedRuntime = Ja.agent()
+        .model(model)
+        .middleware(JaObservability.middleware(
+                meterRegistry, observationRegistry, JaObservabilityOptions.defaults()))
+        .build();
+```
+
+## 3. 核心指标（`ja.agent.*`）
+
+| 指标名 | 含义 |
+| --- | --- |
+| `ja.agent.run` / `ja.agent.run.duration` | run 终态计数与实际执行耗时（不包含等待审批的时间） |
+| `ja.agent.run.active` / `ja.agent.run.waiting` | 当前正在执行、等待人工审批的 gauge |
+| `ja.agent.turn` / `ja.agent.turn.duration` | 每一轮推理的计数与耗时 |
+| `ja.agent.model.call` / `duration` / `tokens` | 模型调用次数、耗时及 token 用量 |
+| `ja.agent.tool.call` / `ja.agent.tool.duration` | 工具调用结果与耗时 |
+| `ja.agent.approval.requested` / `resolved` / `wait.duration` | 审批发起、决策与等待耗时 |
+| `ja.agent.output.correction` | 结构化输出触发自纠错的次数 |
+| `ja.agent.subrun` | 子任务终态计数 |
+
+## 4. 控制标签基数
+
+`provider`、`model`、`tool` 等标签都会经过 allowlist 归一化（不在列表里的统一归为 `other`）；`sessionId`、`tenantId`、原始报错和提示词正文**永远不会**写入指标标签，防止打爆 Prometheus。
+
+在 Starter 中通过 `ja.agent.observability.*` 配置开关与白名单。监控组件本身异常会被隔离在中间件内部，不会影响 Agent 主流程。
+
+[Spring Boot 集成](/guide/spring-boot) · [Solon 集成](/guide/solon) · [上生产指南](/reference/production-guide)
