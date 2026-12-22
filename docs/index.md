@@ -34,8 +34,8 @@ features:
     title: 原生多模态与子任务协作
     details: 图片、PDF、文本附件遵守大小与格式预算；子任务从冻结上下文创建隔离会话。
   - icon: ◇
-    title: Spring Boot 与生产集成
-    details: Starter、JDBC、MCP、Skills、Micrometer 与可重连 SSE 均为独立可选模块。
+    title: Spring Boot / Solon 与生产集成
+    details: Spring Boot 与 Solon Starter、JDBC、MCP、Skills、Micrometer 与可重连 SSE 均为独立可选模块。
 ---
 
 <!-- @author kongweiguang -->
@@ -45,6 +45,7 @@ features:
 - [了解 Ja 的设计与模块](./guide/what-is-ja)
 - [5 行 Mock 快速运行](./guide/quickstart)
 - [Spring Boot 配置与 SSE](./guide/spring-boot)
+- [Solon 配置与 SSE](./guide/solon)
 - [上生产前的检查项](./reference/production-guide)
 
 ::: tip 版本范围

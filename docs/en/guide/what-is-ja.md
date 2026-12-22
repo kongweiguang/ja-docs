@@ -15,7 +15,7 @@ Ja uses Pi-inspired dual loops. The inner loop handles model tool batches and st
 | All-in-one AI platform | A complete opinionated platform is required | Choose model, storage, approval, and telemetry integrations independently |
 | Ja | Backend Agent services | Explicit run handles, tenant keys, guardrails, and recovery ports |
 
-## Seven modules
+## Eight modules
 
 | Module | Responsibility |
 | --- | --- |
@@ -26,15 +26,16 @@ Ja uses Pi-inspired dual loops. The inner loop handles model tool batches and st
 | `ja-agent-skills` | `SKILL.md` sources, compact directory prompt, on-demand reads |
 | `ja-agent-observability` | Micrometer metrics and Observation middleware |
 | `ja-agent-spring-boot-starter` | Boot auto-configuration, `@JaTool` scanning, and `AgentSseBridge` |
+| `ja-agent-solon-starter` | Solon SPI auto-configuration, explicit `Props` binding, `@JaTool` scanning, and optional `solon-web-sse` `AgentSseBridge` |
 
 ```text
-Spring application ── starter / SSE ─┐
+Spring / Solon app ── starter / SSE ─┐
                                      ├── ja-agent-core ── ja-ai ── protocol adapters
 Plain Java app ────── Ja.agent() ────┘       │
                             ┌────────┼────────┬──────────┐
                           JDBC      MCP    Skills   Observability
 ```
 
-The `ja-ai` and `ja-agent-core` modules have no Spring or Micrometer dependency. All artifacts are Apache-2.0, version `0.3.0`, and require JDK 21+.
+The `ja-ai` and `ja-agent-core` modules have no Spring, Solon, or Micrometer dependency. All artifacts are Apache-2.0, version `0.3.0`, and require JDK 21+.
 
 [Quickstart](/en/guide/quickstart) · [Module coordinates](/en/reference/modules-and-deps)

@@ -96,6 +96,7 @@ export default defineConfig({
               { text: 'Ja 是什么', link: '/guide/what-is-ja' },
               { text: '快速开始', link: '/guide/quickstart' },
               { text: 'Spring Boot 集成', link: '/guide/spring-boot' },
+              { text: 'Solon 集成', link: '/guide/solon' },
             ],
           },
           {
@@ -160,6 +161,7 @@ export default defineConfig({
               { text: 'What is Ja?', link: '/en/guide/what-is-ja' },
               { text: 'Quickstart', link: '/en/guide/quickstart' },
               { text: 'Spring Boot', link: '/en/guide/spring-boot' },
+              { text: 'Solon', link: '/en/guide/solon' },
             ],
           },
           {

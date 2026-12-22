@@ -15,7 +15,7 @@ Ja 采用 Pi 风格的双层执行循环：内层循环处理模型产生的工�
 | 大型一体化 AI 平台 | 需要平台整套约定和组件 | Ja 将模型、状态、审批和可观测性拆为可选边界 |
 | Ja | Java 后端 Agent 服务 | 以显式状态、租户键、运行句柄和持久化端口组织长流程 |
 
-## 七模块全景
+## 八模块全景
 
 | 模块 | 主要职责 |
 | --- | --- |
@@ -26,21 +26,22 @@ Ja 采用 Pi 风格的双层执行循环：内层循环处理模型产生的工�
 | `ja-agent-skills` | `SKILL.md` 来源、简短目录注入和按需读取 |
 | `ja-agent-observability` | Micrometer 指标及 Observation 中间件 |
 | `ja-agent-spring-boot-starter` | Spring Boot 自动配置、`@JaTool` 扫描和 `AgentSseBridge` |
+| `ja-agent-solon-starter` | Solon SPI 自动配置、显式 `Props` 绑定、`@JaTool` 扫描与可选 `solon-web-sse` `AgentSseBridge` |
 
 ```text
-Spring Boot 应用 ── starter / SSE ─┐
-                                   ├── ja-agent-core ── ja-ai ── HTTP 协议适配器
-纯 Java 应用 ───── Ja.agent() ─────┘       │
-                          ┌────────┼────────┬──────────┐
-                        JDBC      MCP     Skills   Observability
+Spring Boot / Solon 应用 ── starter / SSE ─┐
+                                           ├── ja-agent-core ── ja-ai ── HTTP 协议适配器
+纯 Java 应用 ─────────────── Ja.agent() ───┘       │
+                                  ┌────────┼────────┬──────────┐
+                                JDBC      MCP     Skills   Observability
 ```
 
-核心模块 `ja-ai` 和 `ja-agent-core` 不依赖 Spring 或 Micrometer。扩展模块通过端口和 `AgentExtension` / middleware 组合进运行时。
+核心模块 `ja-ai` 和 `ja-agent-core` 不依赖 Spring、Solon 或 Micrometer。扩展模块通过端口和 `AgentExtension` / middleware 组合进运行时。
 
 ## 版本和要求
 
 - Ja `0.3.0`，Apache-2.0。
 - JDK 21+，编译目标为 `--release 21`，不需要 preview flags。
-- Spring Boot Starter 基于 Spring Boot `3.5.14`；其他集成按需引入。
+- Spring Boot Starter 基于 Spring Boot `3.5.14`，Solon Starter 基于 Solon `4.1.1`（`solon-web-sse` 为可选）；其他集成按需引入。
 
 [快速开始](/guide/quickstart) · [模块与依赖基线](/reference/modules-and-deps)

@@ -94,5 +94,6 @@ var run = session.prompt("Review the latest deployment.");
 ## 后续
 
 - [Spring Boot Starter、属性和 SSE](./spring-boot)
+- [Solon Starter、属性和 SSE](./solon)
 - [模型协议与流式边界](../core/models-and-streaming)
 - [JDBC 会话持久化](../integrations/jdbc-store)

@@ -2,7 +2,7 @@
 
 # 模块矩阵与依赖基线
 
-所有 Ja artifacts 的 groupId 为 `io.github.kongweiguang`，当前版本 `0.3.0`。按需引入模块；Spring、Micrometer 和 MCP 不会被纯 Java core 强制带入。
+所有 Ja artifacts 的 groupId 为 `io.github.kongweiguang`，当前版本 `0.3.0`。按需引入模块；Spring、Solon、Micrometer 和 MCP 不会被纯 Java core 强制带入。
 
 | Artifact | Maven 坐标 | 依赖方向 / 用途 |
 | --- | --- | --- |
@@ -13,6 +13,7 @@
 | `ja-agent-skills` | `io.github.kongweiguang:ja-agent-skills:0.3.0` | `SKILL.md` catalog extension；接入 core |
 | `ja-agent-observability` | `io.github.kongweiguang:ja-agent-observability:0.3.0` | Micrometer middleware；接入 core |
 | `ja-agent-spring-boot-starter` | `io.github.kongweiguang:ja-agent-spring-boot-starter:0.3.0` | Boot 自动配置、工具 bean 扫描、SSE 与可选扩展 wiring |
+| `ja-agent-solon-starter` | `io.github.kongweiguang:ja-agent-solon-starter:0.3.0` | Solon `4.1.1` SPI 插件自动配置、显式 `Props` 绑定、工具扫描与可选 `solon-web-sse` SSE 桥 |
 
 ## Parent POM 管理版本
 
@@ -20,6 +21,7 @@
 | --- | --- |
 | Java compiler release | 21 |
 | Spring Boot BOM | 3.5.14 |
+| Solon / Solon Web SSE | 4.1.1 |
 | Jackson BOM | 2.19.4 |
 | JUnit BOM | 5.12.2 |
 | SLF4J API | 2.0.17 |

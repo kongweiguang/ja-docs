@@ -4,7 +4,7 @@
 
 ## v0.3.0 — 正式版
 
-Ja 0.3.0 发布七个 Java 21 模块，覆盖纯 Java Agent 核心、模型协议、工具、存储和可选生产集成。
+Ja 0.3.0 发布八个 Java 21 模块，覆盖纯 Java Agent 核心、模型协议、工具、存储和可选生产集成。
 
 ### Runtime 与会话
 
@@ -22,7 +22,7 @@ Ja 0.3.0 发布七个 Java 21 模块，覆盖纯 Java Agent 核心、模型协�
 ### Provider 与扩展
 
 - 内置 OpenAI Completions、OpenAI Responses、Anthropic Messages 和 Mock provider。
-- 增加 Streamable HTTP MCP、懒加载 `SKILL.md`、Micrometer / Observation、Spring Boot Starter 与可重连 SSE。
+- 增加 Streamable HTTP MCP、懒加载 `SKILL.md`、Micrometer / Observation、Spring Boot Starter、Solon Starter（`ja-agent-solon-starter`）与可重连 SSE。
 - 提供 PostgreSQL 16、MySQL 8.4 和 H2 JDBC schema 适配及 schema verification。
 
 完整模块坐标见[模块与依赖基线](./modules-and-deps)，运行和迁移约束见[上生产指南](./production-guide)。

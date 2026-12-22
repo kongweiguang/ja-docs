@@ -64,4 +64,4 @@ AgentSession session = runtime.openSession(key);
 AgentRun run = session.prompt("Review the latest deployment.");
 ```
 
-[Spring Boot integration](/en/guide/spring-boot) · [Model and stream APIs](/en/core/runtime-and-loop)
+[Spring Boot integration](/en/guide/spring-boot) · [Solon integration](/en/guide/solon) · [Model and stream APIs](/en/core/runtime-and-loop)

@@ -13,6 +13,7 @@ All Ja artifacts use groupId `io.github.kongweiguang` and version `0.3.0`.
 | `ja-agent-skills` | `io.github.kongweiguang:ja-agent-skills:0.3.0` | Lazy `SKILL.md` catalog |
 | `ja-agent-observability` | `io.github.kongweiguang:ja-agent-observability:0.3.0` | Micrometer metrics and Observation middleware |
 | `ja-agent-spring-boot-starter` | `io.github.kongweiguang:ja-agent-spring-boot-starter:0.3.0` | Spring Boot auto-configuration and SSE bridge |
+| `ja-agent-solon-starter` | `io.github.kongweiguang:ja-agent-solon-starter:0.3.0` | Solon `4.1.1` SPI plugin auto-configuration and optional `solon-web-sse` bridge |
 
 ## Parent POM versions
 
@@ -20,6 +21,7 @@ All Ja artifacts use groupId `io.github.kongweiguang` and version `0.3.0`.
 | --- | --- |
 | Java compiler release | 21 |
 | Spring Boot BOM | 3.5.14 |
+| Solon / Solon Web SSE | 4.1.1 |
 | Jackson BOM | 2.19.4 |
 | JUnit BOM | 5.12.2 |
 | SLF4J API | 2.0.17 |

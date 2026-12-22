@@ -35,7 +35,7 @@ features:
     details: Budget images and documents; delegate child tasks from a frozen context seed.
   - icon: ◇
     title: Production integrations
-    details: Optional Spring Boot, JDBC, MCP, Skills, Micrometer, and reconnectable SSE modules.
+    details: Optional Spring Boot, Solon, JDBC, MCP, Skills, Micrometer, and reconnectable SSE modules.
 ---
 
 <!-- @author kongweiguang -->
@@ -45,6 +45,7 @@ features:
 - [What is Ja?](./guide/what-is-ja)
 - [Run the zero-credential Mock quickstart](./guide/quickstart)
 - [Configure Spring Boot and SSE](./guide/spring-boot)
+- [Configure Solon and SSE](./guide/solon)
 - [Prepare for production](./reference/production-guide)
 
 ::: tip Version scope
