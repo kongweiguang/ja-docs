@@ -1,35 +1,27 @@
 <!-- @author kongweiguang -->
 
-# MCP and Skills
+# MCP & Skills (Filesystem / JDBC)
 
-## MCP
+## MCP Extension (`ja-agent-mcp`)
 
-`ja-agent-mcp` uses Streamable HTTP and adapts discovered remote tool descriptors to Ja `AgentTool`s. `McpExtension` starts discovery lazily when tools or server statuses are first used. Each server has an independent client and health snapshot, so one failed server does not stop healthy servers.
+`McpExtension` connects Ja to remote MCP servers over Streamable HTTP (`2025-03-26`) with lazy concurrent discovery, per-server fault isolation, `notifications/tools/list_changed` coalesced refresh (`50ms`), per-tenant/credential `Mcp-Session-Id` scoping, W3C trace header injection, and `McpPromptClient` / `McpResourceClient` support. Remote tools default to `requiresApproval = true` and `ReplayPolicy.NEVER`. A low-level `StdioMcpTransport` SPI is also included.
 
 ```java
-McpExtension mcp = new McpExtension(
-        new McpServerConfig("docs", URI.create("https://mcp.example.com/mcp")));
+McpServerConfig docs = new McpServerConfig("docs", URI.create("https://mcp.example.com/mcp"));
+McpExtension mcp = new McpExtension(docs);
 ```
 
-`McpServerConfig(id, endpoint)` defaults to a 30-second operation timeout and requires approval. Use trusted endpoints, TLS, explicit egress policy, and secret-backed headers.
+## Skills (`ja-agent-skills` & `ja-agent-skills-jdbc`)
 
-## Skills
+Skills inject only a compact `<available_skills>` index (capped at `16,384` chars) and load full `SKILL.md` bodies lazily via the read-only `read_skill` tool (`prunable = false`).
 
-`ja-agent-skills` combines `SkillSource`s in a `SkillCatalog`. `SkillsExtension` places visible names and descriptions in the prompt and provides the read-only `read_skill` tool for loading the full Markdown body on demand.
+- **Built-in sources**: `FileSystemSkillSource("fs", Path.of("skills"))`, `ClasspathSkillSource`, `InMemorySkillSource`, and read-only `JdbcSkillSource` (`ja-agent-skills-jdbc`, single table `ja_skill`, paired with separate admin `JdbcSkillWriter`).
+- **Multi-tenant scoping**: Use `SkillsExtension.scoped(SkillCatalogResolver)` so each turn's `<available_skills>` is injected per `SessionKey` via `ContextContributor` (empty global prompt section) and re-verified on `read_skill` execution.
 
-Sources include `FileSystemSkillSource`, `ClasspathSkillSource`, and `InMemorySkillSource`.
-
-```markdown
----
-name: incident-triage
-description: Steps for investigating a production incident.
----
-
-# Incident triage
-
-Capture the alert, deployment revision, and affected tenant scope before proposing a change.
+```java
+JdbcSkillSchema.install(dataSource);
+JdbcSkillSource source = new JdbcSkillSource(dataSource, SkillScope.forTenant("tenant-acme"));
+JdbcSkillWriter writer = new JdbcSkillWriter(dataSource, SkillScope.forTenant("tenant-acme"));
+SkillsExtension scoped = SkillsExtension.scoped(key ->
+        new SkillCatalog(new JdbcSkillSource(dataSource, SkillScope.forTenant(key.tenantId()))));
 ```
-
-The YAML frontmatter requires `name` and `description`. The parser bounds UTF-8 file size and YAML structure and rejects aliases. Treat filesystem skill directories as controlled application configuration; do not store credentials in skill files.
-
-[Production guide](/en/reference/production-guide) · [Spring Boot](/en/guide/spring-boot)

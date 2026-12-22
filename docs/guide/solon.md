@@ -2,150 +2,110 @@
 
 # Solon 集成
 
-`ja-agent-solon-starter:0.3.1` 通过 Solon SPI（`META-INF/solon/ja-agent-solon-starter.properties`）自动生效，无需额外注解即可创建共享的 `AgentRuntime`、扫描 `@JaTool` Bean、按需接入 Micrometer 可观测性，并在引入 `solon-web-sse` 时提供可重连的 `AgentSseBridge`。
+`ja-agent-solon-starter` 为 **Solon 4.1**（基线 `4.1.1`）提供原生 SPI 插件自动装配能力。它不依赖 Spring，也不强制引入 `solon-web-sse`，保持极小的运行体积与快速的冷启动。
 
-如果应用自己注册了同类型 Bean（例如 `SessionStore`、`HttpTransport`、`AgentRuntime`、`AgentSseBridge`），Starter 会自动避让，且停机时只关闭由 Starter 自己创建的资源。
+## 1. 引入依赖
 
-## 1. 添加依赖
+```xml
+<dependencies>
+  <!-- Ja Solon Starter（自动引入 ja-ai 与 ja-agent-core） -->
+  <dependency>
+    <groupId>io.github.kongweiguang</groupId>
+    <artifactId>ja-agent-solon-starter</artifactId>
+    <version>1.0.0</version>
+  </dependency>
 
-::: code-group
-
-```xml [Maven]
-<dependency>
-  <groupId>io.github.kongweiguang</groupId>
-  <artifactId>ja-agent-solon-starter</artifactId>
-  <version>0.3.1</version>
-</dependency>
-
-<!-- 可选：需要暴露 Solon SSE 接口时引入 -->
-<dependency>
-  <groupId>org.noear</groupId>
-  <artifactId>solon-web-sse</artifactId>
-  <version>4.1.1</version>
-</dependency>
+  <!-- 可选：仅当需要暴露 Solon SSE 端点时引入 -->
+  <dependency>
+    <groupId>org.noear</groupId>
+    <artifactId>solon-web-sse</artifactId>
+    <version>4.1.1</version>
+  </dependency>
+</dependencies>
 ```
 
-```kotlin [Gradle Kotlin DSL]
-dependencies {
-    implementation("io.github.kongweiguang:ja-agent-solon-starter:0.3.1")
-    // 可选：SSE 支持
-    // implementation("org.noear:solon-web-sse:4.1.1")
-}
-```
+## 2. 配置 `app.yml`
 
-:::
-
-::: tip 编译参数
-请在 `maven-compiler-plugin` 中开启 `<parameters>true</parameters>`，以便 `@JaTool` 根据 Java 参数名生成 JSON Schema。
-:::
-
-## 2. 写一个 `@JaTool` 组件
-
-Starter 通过 Solon `BeanExtractor` 与容器扫描自动发现 `@Component` / `@Bean` 中的公开 `@JaTool` 方法；遇到单例代理时，会自动通过 `BeanWrap#get(true)` 回退读取原始目标类上的注解：
-
-```java
-import io.github.kongweiguang.ja.agent.domain.tool.JaParam;
-import io.github.kongweiguang.ja.agent.domain.tool.JaTool;
-import io.github.kongweiguang.ja.agent.domain.tool.ToolCallContext;
-import java.time.Instant;
-import org.noear.solon.annotation.Component;
-
-@Component
-public class TimeTools {
-    @JaTool(name = "current_time", description = "获取当前 UTC 时间", readOnly = true)
-    public String currentTime() {
-        return Instant.now().toString();
-    }
-
-    @JaTool(name = "whoami", description = "查询当前对话所属租户与用户", readOnly = true)
-    public String whoami(
-            @JaParam(description = "可选备注", required = false) String note,
-            ToolCallContext context) {
-        return context.sessionKey().tenantId() + "/" + context.sessionKey().userId();
-    }
-}
-```
-
-## 3. 配置 `app.yml`
-
-Starter 直接从 Solon `Props` 显式绑定配置，同时支持 kebab-case 与 camelCase 键名（以及 `ms` / `s` / `m` / `h` / `d` 和 ISO-8601 `Duration`），即使只依赖精简版 `org.noear:solon` 也能正常生效：
+Solon Starter 通过 `JaAgentProperties.bind(Props)` 做显式属性绑定，同时兼容 **kebab-case**（如 `max-turns`）与 **camelCase**（如 `maxTurns`），支持时长简写（`ms` / `s` / `m` / `h` / `d` 以及 ISO-8601 `PT...`）和逗号分隔列表，无需额外对象映射模块：
 
 ```yaml
 ja:
   agent:
     enabled: true
-    system-prompt: "你是一个严谨的后端助手。"
+    system-prompt: "你是一个严谨的后端业务助手。"
     max-turns: 16
-    shutdown-timeout: 5s
-    tool-execution-mode: PARALLEL      # PARALLEL / SEQUENTIAL
-    steering-mode: ONE_AT_A_TIME       # ONE_AT_A_TIME / ALL
-    follow-up-mode: ONE_AT_A_TIME      # ONE_AT_A_TIME / ALL
     model:
       provider: deepseek
       name: deepseek-chat
       api: openai-completions
       endpoint: https://api.deepseek.com/v1/chat/completions
       credential-id: DEEPSEEK_API_KEY
-      thinking-level: OFF
-      # temperature: 0.2
-      # max-tokens: 4096
     store:
-      type: MEMORY                     # MEMORY / JSONL（或自己注册 SessionStore Bean 覆盖）
-      # directory: /var/lib/my-service/ja-sessions
-    compaction:
-      context-window-tokens: 128000
-      output-reserve-tokens: 8192
-      auto-compact-threshold: 0.8
-      keep-recent-turns: 4
-    retry:
-      max-attempts: 3
-      initial-delay: 300ms
-      max-delay: 10s
-    approval:
-      timeout: 24h
-      policy-revision: v1
-    subrun:
-      max-depth: 2
-      max-concurrent-children: 4
-      inherit-attachments: false
-      enable-subtask-tool: false
-      allowed-tools: []
-    attachments:
-      max-file-bytes: 10485760
-      max-request-bytes: 26214400
-      max-attachments-per-message: 8
-      max-attachments-per-request: 16
-    observability:
-      enabled: true
-      metrics-enabled: true
-      tracing-enabled: false
-      histogram-enabled: false
-      allowed-providers: [openai, anthropic, mock]
-      allowed-models: []
-      allowed-tool-names: []
+      type: JSONL
+      directory: ./data/ja-sessions
+    sse:
+      buffer-size: 256
+      heartbeat-interval: 15s
 ```
 
-`model.api-key` 仅用于本地开发临时调试，生产环境请通过 `credential-id` 与自定义 `CredentialResolver` 读取外部密钥。
+### 与 Spring Boot Starter 的细微差异对照
 
-## 4. 暴露可重连 SSE 接口
+绝大部分配置项与 Spring Boot Starter 完全一致，以下是 Solon 版的 4 处细节差异：
 
-引入 `org.noear:solon-web-sse` 后，直接注入 `AgentRuntime` 和 `AgentSseBridge`：
+| 差异点 | Spring Boot Starter | Solon Starter |
+| --- | --- | --- |
+| `ja.agent.compaction.output-reserve-tokens` 默认值 | `8192` | `4096` |
+| `ja.agent.observability.allowed-providers` 默认值 | `openai, anthropic, mock` | `openai, anthropic, google, mock` |
+| `ja.agent.prompt-cache.cache-*` 未配置时行为 | 原始 `boolean` 默认 `false` | 包装 `Boolean` 默认 `null`，自动继承 `mode` 预设 |
+| `SseEmitter` 类型 | `org.springframework.web.servlet.mvc.method.annotation.SseEmitter` | `org.noear.solon.web.sse.SseEmitter` |
+
+## 3. 注册 `@JaTool` 与暴露可重连 SSE 接口
+
+### 声明工具组件
+
+`JaAgentSolonPlugin` 通过 `META-INF/solon/ja-agent-solon-starter.properties` 自动被 Solon 发现并加载，注册 `JaTool` 提取器扫描所有 `@Component` / `@Bean` 上的 `@JaTool` 方法（支持代理感知与单例回退，绝不拆解非单例代理）：
 
 ```java
-import io.github.kongweiguang.ja.agent.application.AgentRuntime;
-import io.github.kongweiguang.ja.agent.domain.run.AgentRun;
-import io.github.kongweiguang.ja.agent.domain.session.SessionKey;
-import io.github.kongweiguang.ja.solon.web.AgentSseBridge;
+import io.github.kongweiguang.ja.agent.tool.JaParam;
+import io.github.kongweiguang.ja.agent.tool.JaTool;
+import io.github.kongweiguang.ja.agent.tool.ToolCallContext;
+import org.noear.solon.annotation.Component;
+
+@Component
+public class TimeAndOrderTools {
+
+    @JaTool(name = "query_order", description = "查询订单状态", readOnly = true)
+    public String queryOrder(
+            @JaParam(description = "订单编号") String orderId,
+            ToolCallContext ctx) {
+        return "tenant=" + ctx.sessionKey().tenantId() + ", order=" + orderId + ", status=PAID";
+    }
+}
+```
+
+### 暴露可重连 SSE 控制器
+
+当 classpath 存在 `org.noear.solon.web.sse.SseEmitter` 时，插件自动装配 `AgentSseBridge`（提供 `bridge(run, lastEventId, timeout)` 与 `bridge(runKey, lastEventId, timeout)` 三个重载，并额外暴露 `delivery()`、`heartbeatInterval()`、`streamEpoch()` 查询方法）：
+
+```java
+import io.github.kongweiguang.ja.agent.AgentRuntime;
+import io.github.kongweiguang.ja.agent.run.AgentRun;
+import io.github.kongweiguang.ja.agent.run.RunKey;
+import io.github.kongweiguang.ja.agent.session.SessionKey;
+import io.github.kongweiguang.ja.agent.solon.web.AgentSseBridge;
 import java.time.Duration;
 import org.noear.solon.annotation.Controller;
+import org.noear.solon.annotation.Get;
 import org.noear.solon.annotation.Header;
 import org.noear.solon.annotation.Inject;
 import org.noear.solon.annotation.Mapping;
+import org.noear.solon.annotation.Path;
 import org.noear.solon.annotation.Post;
 import org.noear.solon.web.sse.SseEmitter;
 
 @Controller
 public class ChatController {
+
     @Inject
     private AgentRuntime runtime;
 
@@ -153,39 +113,68 @@ public class ChatController {
     private AgentSseBridge sseBridge;
 
     @Post
-    @Mapping("/chat")
-    public SseEmitter chat(
-            String prompt,
-            @Header("Last-Event-ID") String lastEventId,
-            @Header("X-Ja-Stream-Epoch") String streamEpoch) {
-        // 生产环境应从鉴权上下文取得 tenantId/userId，并校验 sessionId 归属
-        SessionKey key = new SessionKey("tenant-demo", "user-1", "default");
-        AgentRun run = runtime.openSession(key).prompt(prompt);
-        return sseBridge.bridge(run, lastEventId, streamEpoch, Duration.ofMinutes(5));
+    @Mapping("/api/chat")
+    public SseEmitter chat(String prompt, @Header("Last-Event-ID") String lastEventId) {
+        SessionKey key = new SessionKey("tenant-acme", "user-42", "session-001");
+        AgentRun<String> run = runtime.openSession(key).prompt(prompt);
+        return sseBridge.bridge(run, lastEventId, Duration.ofMinutes(5));
+    }
+
+    @Get
+    @Mapping("/api/sessions/{sessionId}/runs/{runId}/events")
+    public SseEmitter reconnect(
+            @Path("sessionId") String sessionId,
+            @Path("runId") String runId,
+            @Header("Last-Event-ID") String lastEventId) {
+        RunKey runKey = new RunKey(new SessionKey("tenant-acme", "user-42", sessionId), runId);
+        return sseBridge.bridge(runKey, lastEventId, Duration.ofMinutes(5));
     }
 }
 ```
 
-SSE 连接断开或超时只释放当前 `SseEmitter` 订阅，**不会中止后台 `AgentRun`**；支持 `<epoch>:<sequence>` 断线重连、`stream_gap` 缺口通知、心跳注释、慢消费者隔离和敏感字段递归脱敏。
+::: warning 不要混用 Spring 的 `SseEmitter`
+在 Solon 应用中，请确认导入的是 **`org.noear.solon.web.sse.SseEmitter`** 与 **`io.github.kongweiguang.ja.agent.solon.web.AgentSseBridge`**。与 Spring Boot 版一致，SSE 断线或超时只会解除订阅，绝不会取消后台运行中的 `AgentRun`。
+:::
 
-## 5. 自定义扩展与覆盖
+## 4. 插件生命周期、Bean 收集与优雅关闭
 
-在 `@Configuration` 中注册任意 `SessionStore`、`AgentTool`、`AgentMiddleware`、`ToolGuardrail`、`AgentExtension`、`PromptSection`、`OutputContract<?>`、`Clock` 或 `AgentRuntimeCustomizer` Bean，Starter 会在 `Constants.LF_IDX_PLUGIN_BEAN_BUILD` 阶段自动组合进 `AgentRuntime`：
+`JaAgentSolonPlugin` 在 `Constants.LF_IDX_PLUGIN_BEAN_BUILD` 生命周期阶段完成装配，保证业务 `@Configuration` / `@Bean` / `@Component` 声明优先于 Starter 默认值，且 `@Inject` 能够正确注入装配完成的 `AgentRuntime`：
+
+- **可覆盖的单例 Bean**：`AgentStore`、`CredentialResolver`、`RetryPolicy`、`HttpTransport`、`ProviderRegistry`、`LiveEventChannel`、`TurnPlanner`、`ModelRouter`、`CostEstimator`、`ExecutionTraceBridge`、`TokenEstimator`、`SummaryGenerator`、`CompactionStrategy`、`ApprovalPolicy`、`SubRunPolicy`、`Clock`。
+- **自动收集的多实例 Bean**：`ModelProvider`、`RunProfile`、`AgentTool`、`@JaTool` 组件、`AgentExtension`、`AgentMiddleware`、`ToolGuardrail`、`ContextContributor`、`PromptSection`、`OutputContract<?>`、`AgentRuntimeCustomizer`（按 `getOrder()` 与 Solon `BeanWrap#index` 排序）。
+- **优雅关闭（LIFO）**：Solon 容器停止时，插件按后进先出顺序幂等关闭所有由 Starter 创建的资源（`AgentSseBridge` → `AgentRuntime` → `OkHttpTransport`）。
+
+### 宿主自定义扩展配置示例
 
 ```java
+import io.github.kongweiguang.ja.agent.skills.SkillsExtension;
+import io.github.kongweiguang.ja.agent.skills.source.FileSystemSkillSource;
+import io.github.kongweiguang.ja.agent.solon.autoconfigure.AgentRuntimeCustomizer;
+import io.github.kongweiguang.ja.agent.store.AgentStore;
+import io.github.kongweiguang.ja.agent.store.jdbc.JdbcAgentSchema;
+import io.github.kongweiguang.ja.agent.store.jdbc.JdbcAgentStore;
+import java.nio.file.Path;
+import javax.sql.DataSource;
+import org.noear.solon.annotation.Bean;
+import org.noear.solon.annotation.Configuration;
+
 @Configuration
-public class JaExtensionsConfig {
+public class JaSolonConfig {
+
     @Bean
-    public SessionStore sessionStore(DataSource dataSource) {
-        JdbcSessionSchema.install(dataSource);
-        return new JdbcSessionStore(dataSource);
+    public AgentStore agentStore(DataSource dataSource) {
+        JdbcAgentSchema.install(dataSource);
+        return new JdbcAgentStore(dataSource);
+    }
+
+    @Bean
+    public SkillsExtension skillsExtension() {
+        return new SkillsExtension(new FileSystemSkillSource("fs", Path.of("skills")));
     }
 
     @Bean
     public AgentRuntimeCustomizer customizer() {
-        return builder -> builder.maxTurns(24);
+        return builder -> builder.enableSubtaskTool(true);
     }
 }
 ```
-
-[Spring Boot 集成](/guide/spring-boot) · [HITL 审批](/core/hitl-approval) · [上生产指南](/reference/production-guide)

@@ -2,312 +2,274 @@
 
 # 快速开始
 
-这一页用五个递增的小例子带你把 Ja 跑起来：从零凭据的本地 Mock，到多轮持久化对话、自定义工具、实时流式输出，最后讲清楚多用户并发怎么写。
+本页带你从零引入 Ja 1.0，在 5 分钟内跑通：
+1. 零凭据 Mock 最小运行；
+2. 接入真实大模型（OpenAI / DeepSeek / Anthropic / Gemini）；
+3. 注册 `@JaTool` 业务工具并消费实时流式事件；
+4. 开启多租户持久化会话与幂等保护。
 
-## 环境要求与安装
+## 前置要求
 
-Ja `0.3.1` 需要 **JDK 21+**（不需要 `--enable-preview`），推荐 **Maven 3.9+** 或 Gradle 8+。
-
-按项目类型选一个入口依赖即可：
-
-| 你在做什么项目 | 推荐引入 | 包含什么 |
-| --- | --- | --- |
-| 纯 Java 后端 / CLI / 自己装配容器 | `ja-agent-core` | 核心运行时、模型适配器（自动拉入 `ja-ai`）、Memory / JSONL 存储 |
-| Spring Boot 3.5 服务 | `ja-agent-spring-boot-starter` | 自动装配、`@JaTool` 扫描、可选可观测性与可重连 SSE |
-| Solon 4.1 服务 | `ja-agent-solon-starter` | SPI 自动装配、`@JaTool` 扫描、可选可观测性与 `solon-web-sse` SSE |
+- **JDK 21+**（无需 `--enable-preview`）
+- **务必开启 `-parameters` 编译参数**：Ja 通过反射读取编译后保留的 Java 参数名来自动生成 `@JaTool` 的 JSON Schema 字段名。
 
 ::: code-group
 
 ```xml [Maven]
-<dependency>
-  <groupId>io.github.kongweiguang</groupId>
-  <artifactId>ja-agent-core</artifactId>
-  <version>0.3.1</version>
-</dependency>
+<plugin>
+  <groupId>org.apache.maven.plugins</groupId>
+  <artifactId>maven-compiler-plugin</artifactId>
+  <version>3.13.0</version>
+  <configuration>
+    <release>21</release>
+    <parameters>true</parameters>
+  </configuration>
+</plugin>
 ```
 
-```kotlin [Gradle Kotlin DSL]
-dependencies {
-    implementation("io.github.kongweiguang:ja-agent-core:0.3.1")
-}
-```
-
-```groovy [Gradle Groovy DSL]
-dependencies {
-    implementation 'io.github.kongweiguang:ja-agent-core:0.3.1'
+```kotlin [Gradle (Kotlin DSL)]
+tasks.withType<JavaCompile>().configureEach {
+    options.release.set(21)
+    options.compilerArgs.add("-parameters")
 }
 ```
 
 :::
 
-::: tip 编译时务必保留参数名
-如果后面要使用 `@JaTool` 注解定义工具，请在 `maven-compiler-plugin` 里加上 `<parameters>true</parameters>`，Ja 才能根据 Java 参数名生成 JSON Schema 字段名。
+## 1. 引入依赖
+
+推荐先导入 `ja-bom` 统一管理 Ja 全系列版本，再按需引入核心或扩展模块：
+
+::: code-group
+
+```xml [Maven (推荐 + BOM)]
+<dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>io.github.kongweiguang</groupId>
+      <artifactId>ja-bom</artifactId>
+      <version>1.0.0</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
+
+<dependencies>
+  <!-- 纯 Java 核心运行时（自动传递 ja-ai） -->
+  <dependency>
+    <groupId>io.github.kongweiguang</groupId>
+    <artifactId>ja-agent-core</artifactId>
+  </dependency>
+
+  <!-- 核心仅依赖 slf4j-api，应用按需引入日志实现 -->
+  <dependency>
+    <groupId>ch.qos.logback</groupId>
+    <artifactId>logback-classic</artifactId>
+    <version>1.5.18</version>
+  </dependency>
+</dependencies>
+```
+
+```kotlin [Gradle (Kotlin DSL)]
+dependencies {
+    implementation(platform("io.github.kongweiguang:ja-bom:1.0.0"))
+    implementation("io.github.kongweiguang:ja-agent-core")
+    implementation("ch.qos.logback:logback-classic:1.5.18")
+}
+```
+
+```groovy [Gradle (Groovy DSL)]
+dependencies {
+    implementation platform('io.github.kongweiguang:ja-bom:1.0.0')
+    implementation 'io.github.kongweiguang:ja-agent-core'
+    implementation 'ch.qos.logback:logback-classic:1.5.18'
+}
+```
+
 :::
 
----
+::: tip 使用 Spring Boot 或 Solon？
+如果你的项目基于 Spring Boot 3.5 或 Solon 4.1，可以直接引入 `ja-agent-spring-boot-starter` 或 `ja-agent-solon-starter`，详见 [Spring Boot 集成](/guide/spring-boot) 与 [Solon 集成](/guide/solon)。
+:::
 
-## 第 1 步：用 Mock 跑通第一个 Agent
+## 2. 五行代码跑通（零凭据 Mock）
 
-无需 API Key，也不用联网。先确认依赖和 JDK 21 环境能正常跑起来：
+无需任何 API Key，先验证本地环境与运行时链路：
 
 ```java
+import io.github.kongweiguang.ja.agent.AgentRuntime;
 import io.github.kongweiguang.ja.agent.Ja;
-import io.github.kongweiguang.ja.agent.application.AgentRuntime;
-import io.github.kongweiguang.ja.agent.domain.run.AgentResult;
-import io.github.kongweiguang.ja.agent.domain.run.AgentRun;
-import io.github.kongweiguang.ja.ai.domain.model.ModelRef;
+import io.github.kongweiguang.ja.agent.run.AgentResult;
+import io.github.kongweiguang.ja.agent.run.AgentRun;
+import io.github.kongweiguang.ja.ai.model.ModelRef;
 
-public class HelloJa {
+public class QuickstartMock {
     public static void main(String[] args) {
         try (AgentRuntime runtime = Ja.agent()
                 .model(ModelRef.mock("quickstart"))
-                .systemPrompt("你是一个简洁的后端助手。")
                 .build()) {
-            AgentRun run = runtime.openSession().prompt("你好，Ja！");
-            AgentResult result = run.result().toCompletableFuture().join();
-            System.out.println(result.finalMessage().text());
-        }
-    }
-}
-```
-
-如果只是一次性短调用，也可以直接用门面方法：
-
-```java
-AgentResult result = Ja.quickChat(ModelRef.mock("quickstart"), "你好，Ja！");
-System.out.println(result.finalMessage().text());
-```
-
----
-
-## 第 2 步：接入真实模型与多轮会话持久化
-
-接下来换成一个真实模型（这里以 DeepSeek 为例，OpenAI / Anthropic 写法见下方提示），并挂上 `JsonlSessionStore`，让程序重启后依然记得上一轮说过的话。
-
-先在终端里设置环境变量：
-
-```bash
-export DEEPSEEK_API_KEY=your_api_key
-```
-
-```java
-import io.github.kongweiguang.ja.agent.Ja;
-import io.github.kongweiguang.ja.agent.application.AgentRuntime;
-import io.github.kongweiguang.ja.agent.application.AgentSession;
-import io.github.kongweiguang.ja.agent.domain.run.AgentResult;
-import io.github.kongweiguang.ja.agent.domain.session.SessionKey;
-import io.github.kongweiguang.ja.agent.infrastructure.store.JsonlSessionStore;
-import io.github.kongweiguang.ja.ai.domain.model.ModelRef;
-import java.nio.file.Path;
-
-public class PersistentChat {
-    public static void main(String[] args) {
-        ModelRef model = ModelRef.openAiCompatible(
-                "deepseek",
-                "deepseek-chat",
-                "https://api.deepseek.com/v1",
-                "DEEPSEEK_API_KEY");
-
-        SessionKey key = new SessionKey("tenant-demo", "alice", "note-session-1");
-        Path storeDir = Path.of(".ja-sessions");
-
-        // 第一轮对话
-        try (AgentRuntime runtime = Ja.agent()
-                .model(model)
-                .systemPrompt("你是一个帮用户整理工作笔记的助手。")
-                .sessionStore(new JsonlSessionStore(storeDir))
-                .build()) {
-            AgentSession session = runtime.openSession(key);
-            AgentResult r1 = session.prompt("我叫林川，今天要准备 Java 21 虚拟线程分享。")
-                    .result().toCompletableFuture().join();
-            System.out.println("第 1 轮：" + r1.finalMessage().text());
-        }
-
-        // 模拟进程重启：重新创建 runtime，只要 SessionKey 和目录不变就能接上历史
-        try (AgentRuntime runtime = Ja.agent()
-                .model(model)
-                .systemPrompt("你是一个帮用户整理工作笔记的助手。")
-                .sessionStore(new JsonlSessionStore(storeDir))
-                .build()) {
-            AgentSession session = runtime.openSession(key);
-            AgentResult r2 = session.prompt("我叫什么？今天要准备什么？")
-                    .result().toCompletableFuture().join();
-            System.out.println("第 2 轮：" + r2.finalMessage().text());
-        }
-    }
-}
-```
-
-运行后 `.ja-sessions/` 目录下会按 `(tenantId, userId, sessionId)` 做分区落盘，每个会话独立存储为 JSONL 文件，包含追加式历史节点与版本号。
-
-::: tip 切换其他模型
-- OpenAI Chat Completions：`ModelRef.openAi("gpt-4.1-mini")`（读 `OPENAI_API_KEY`）
-- OpenAI Responses：`ModelRef.openAiResponses("gpt-4.1-mini")`（读 `OPENAI_API_KEY`）
-- Anthropic Claude：`ModelRef.anthropic("claude-sonnet-4-5")`（读 `ANTHROPIC_API_KEY`）
-- 本地 Ollama / vLLM：继续使用 `ModelRef.openAiCompatible("ollama", "qwen2.5", "http://localhost:11434/v1", "OLLAMA_API_KEY")`
-
-`ModelRef` 只记录 `credentialId`（环境变量名或密钥 ID），不存放明文密钥。
-:::
-
----
-
-## 第 3 步：给 Agent 加上第一个工具
-
-用 `@JaTool` 标注公开方法，再用 `.toolsFromObject(...)` 注册进去。Ja 会自动根据参数类型生成 JSON Schema，并在模型发起调用时校验参数、执行方法、把结果喂回模型继续推理。
-
-```java
-import io.github.kongweiguang.ja.agent.Ja;
-import io.github.kongweiguang.ja.agent.application.AgentRuntime;
-import io.github.kongweiguang.ja.agent.domain.tool.JaParam;
-import io.github.kongweiguang.ja.agent.domain.tool.JaTool;
-import io.github.kongweiguang.ja.ai.domain.model.ModelRef;
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
-
-public class ToolExample {
-    public static class TimeTools {
-        @JaTool(
-                name = "current_time",
-                description = "查询指定时区的当前时间",
-                readOnly = true)
-        public String currentTime(
-                @JaParam(description = "IANA 时区，例如 Asia/Shanghai 或 UTC") String timezone) {
-            return ZonedDateTime.now(ZoneId.of(timezone))
-                    .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
-        }
-    }
-
-    public static void main(String[] args) {
-        ModelRef model = ModelRef.openAiCompatible(
-                "deepseek", "deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY");
-
-        try (AgentRuntime runtime = Ja.agent()
-                .model(model)
-                .toolsFromObject(new TimeTools())
-                .build()) {
-            var result = runtime.openSession()
-                    .prompt("帮我查一下上海和伦敦现在分别是几点。")
-                    .result().toCompletableFuture().join();
-            System.out.println(result.finalMessage().text());
-        }
-    }
-}
-```
-
-注意 `@JaParam` 没有 `name` 属性，参数名来自编译期 `-parameters` 保留的字节码元数据。
-
----
-
-## 第 4 步：完整的最小流式 Agent 示例
-
-如果不想等整段回答生成完才看到结果，下面是一份可以直接复制运行的完整 `StreamingAgent.java`——从构建 `AgentRuntime`、订阅实时事件流、逐字打印输出到打印结束统计都在一个 `main` 方法里：
-
-```java
-import io.github.kongweiguang.ja.agent.Ja;
-import io.github.kongweiguang.ja.agent.application.AgentRuntime;
-import io.github.kongweiguang.ja.agent.domain.event.AgentEvent;
-import io.github.kongweiguang.ja.agent.domain.run.AgentResult;
-import io.github.kongweiguang.ja.agent.domain.run.AgentRun;
-import io.github.kongweiguang.ja.ai.domain.model.ModelRef;
-import io.github.kongweiguang.ja.ai.domain.stream.AssistantMessageEvent;
-
-public class StreamingAgent {
-    public static void main(String[] args) throws Exception {
-        // 先在终端执行: export DEEPSEEK_API_KEY=your_api_key
-        // 想免 Key 验证流程，可换成 ModelRef.mock("quickstart")（默认 Mock 无脚本输出，需要流式文案可配合 MockModelProvider#enqueueText）
-        ModelRef model = ModelRef.openAiCompatible(
-                "deepseek",
-                "deepseek-chat",
-                "https://api.deepseek.com/v1",
-                "DEEPSEEK_API_KEY");
-
-        try (AgentRuntime runtime = Ja.agent()
-                .model(model)
-                .systemPrompt("你是一个简洁的后端助手。")
-                .build()) {
-            AgentRun run = runtime.openSession()
-                    .prompt("用 3 句话介绍一下 Java 21 虚拟线程适合什么场景。");
-
-            try (AutoCloseable sub = run.events().onEvent(sequenced -> {
-                switch (sequenced.event()) {
-                    case AgentEvent.MessageDelta delta -> {
-                        if (delta.delta() instanceof AssistantMessageEvent.TextDelta text) {
-                            System.out.print(text.delta());
-                            System.out.flush();
-                        } else if (delta.delta() instanceof AssistantMessageEvent.ThinkingDelta thinking) {
-                            System.out.print(thinking.delta());
-                            System.out.flush();
-                        }
-                    }
-                    case AgentEvent.ToolExecutionStart start ->
-                            System.out.println("\n[调用工具] " + start.toolName());
-                    case AgentEvent.ToolExecutionEnd end ->
-                            System.out.println("[工具结束] " + end.toolName() + " error=" + end.result().isError());
-                    case AgentEvent.RunFailed failed ->
-                            System.err.println("\n[运行失败] " + failed.error().getMessage());
-                    default -> {
-                    }
-                }
-            })) {
-                AgentResult result = run.result().toCompletableFuture().join();
-                System.out.printf("%n%n[完成] state=%s turns=%d totalTokens=%d%n",
-                        result.state(), result.turns(), result.totalUsage().totalTokens());
+            AgentRun<String> run = runtime.openSession().prompt("Hello from Ja");
+            AgentResult<String> result = run.result().toCompletableFuture().join();
+            if (result.isSuccess() && result.finalMessage() != null) {
+                System.out.println(result.finalMessage().text());
             }
         }
     }
 }
 ```
 
-运行后的控制台输出示例：
-
-```text
-Java 21 虚拟线程适合高并发、I/O 密集型的后端服务，例如数据库查询、HTTP 调用和 RPC 转发。
-它可以用接近同步代码的写法支撑大量并发连接，同时避免传统平台线程的高内存占用。
-如果是 CPU 密集型计算，仍应使用固定大小的线程池或并行流。
-
-[完成] state=COMPLETED turns=1 totalTokens=128
-```
-
-- 在 `Ja.agent()` 里加上 `.toolsFromObject(new TimeTools())` 后，同一段订阅代码会自动实时打印工具调用的开始与结束。
-- `run.events()` 会先回放已产生的事件，再推送实时事件；关闭 `sub` 只会取消当前订阅者，**不会**中止后台正在跑的 `AgentRun`。客户端断线后带着上次收到的序号重新订阅即可续传。
-
----
-
-## 第 5 步：多用户并发与 Web 接入
-
-在服务端应用里，正确的用法是：
-
-- **整个应用只创建一个 `AgentRuntime`**，随应用启动构建、退出时关闭。
-- **每个请求按授权后的身份打开 `AgentSession`**：`runtime.openSession(new SessionKey(tenantId, userId, sessionId))`。
-- **同一个 `SessionKey` 自动串行**，防止并发写乱同一条对话；**不同 `SessionKey` 在 JDK 21 虚拟线程上完全并行**。
+如果只是一次性脚本式问答，也可以直接调用静态门面：
 
 ```java
-// 应用启动时构建一次（单例）
-AgentRuntime runtime = Ja.agent()
-        .model(model)
-        .toolsFromObject(new TimeTools())
-        .sessionStore(jdbcStore)
-        .build();
-
-// 处理 HTTP 请求时
-SessionKey key = new SessionKey(authenticatedTenantId, authenticatedUserId, sessionId);
-AgentRun run = runtime.openSession(key).prompt(userInput);
+String answer = Ja.quickChat(ModelRef.mock("quickstart"), "用一句话介绍 Ja");
 ```
 
-如果你用 Spring Boot 或 Solon，不需要自己手写装配和 SSE 推送：
+## 3. 接入真实大模型
 
-- **Spring Boot 3.5**：引入 `ja-agent-spring-boot-starter`，看 [Spring Boot 集成](./spring-boot)。
-- **Solon 4.1**：引入 `ja-agent-solon-starter`，看 [Solon 集成](./solon)。
+`ModelRef` 只声明模型协议、端点和**凭据标识（`credentialId`）**，**绝不保存明文 API Key**。运行时默认通过 `Credentials.fromEnvironment()` 从对应环境变量读取密钥。
 
----
+::: code-group
 
-## 接下来
+```java [OpenAI (Chat Completions)]
+// 需设置环境变量: OPENAI_API_KEY
+ModelRef model = ModelRef.openAi("gpt-4.1-mini");
+```
 
-- [Ja 是什么？](./what-is-ja) —— 理解 8 个模块的分工与设计取舍
-- [AI 编程 Skill](./ai-skill) —— 把 `SKILL.md` 放进项目，让编程助手按正确 API 写 Ja 代码
-- [运行时与双层循环](/core/runtime-and-loop) —— `steer` / `followUp`、取消和 8 条核心不变量
-- [工具、中间件与安全守卫](/core/tools-and-guardrails) —— 用 `ToolGuardrail` 控权限、用 `AgentMiddleware` 做拦截
-- [HITL 人工审批](/core/hitl-approval) —— 敏感工具执行前挂起，人工批准后再续跑
-- [强类型结构化输出](/core/structured-output) —— 一行 `OutputContracts.forRecord(...)` 直接拿到 Java Record
-- [JDBC 持久化](/integrations/jdbc-store) —— 生产环境接入 PostgreSQL 16 / MySQL 8.4
+```java [OpenAI (Responses API)]
+// 需设置环境变量: OPENAI_API_KEY
+ModelRef model = ModelRef.openAiResponses("gpt-4.1-mini");
+```
+
+```java [DeepSeek / OpenAI 兼容网关]
+// 需设置环境变量: DEEPSEEK_API_KEY
+// baseUrl 传入 "/v1" 时会自动补齐 "/chat/completions"
+ModelRef model = ModelRef.openAiCompatible(
+        "deepseek",
+        "deepseek-chat",
+        "https://api.deepseek.com/v1",
+        "DEEPSEEK_API_KEY");
+```
+
+```java [Anthropic (Claude)]
+// 需设置环境变量: ANTHROPIC_API_KEY
+ModelRef model = ModelRef.anthropic("claude-sonnet-4-5");
+```
+
+```java [Google Gemini]
+// 需设置环境变量: GEMINI_API_KEY
+ModelRef model = ModelRef.gemini("gemini-2.5-flash");
+```
+
+:::
+
+## 4. 添加业务工具与实时流式输出
+
+下面演示一个完整的最小实用 Agent：
+- 定义一个带 `@JaTool` 和 `@JaParam` 的订单查询工具（自动注入 `ToolCallContext` 获取租户 ID）；
+- 使用 `JsonlAgentStore` 将会话持久化到本地目录；
+- 使用 `RunRequest` 传入幂等键 `operationKey`；
+- 通过 Java 21 `switch` 模式匹配实时订阅流式文本、思考过程与工具执行进度。
+
+```java
+import io.github.kongweiguang.ja.agent.AgentRuntime;
+import io.github.kongweiguang.ja.agent.AgentSession;
+import io.github.kongweiguang.ja.agent.Ja;
+import io.github.kongweiguang.ja.agent.event.AgentEvent;
+import io.github.kongweiguang.ja.agent.run.AgentResult;
+import io.github.kongweiguang.ja.agent.run.AgentRun;
+import io.github.kongweiguang.ja.agent.run.RunRequest;
+import io.github.kongweiguang.ja.agent.session.SessionKey;
+import io.github.kongweiguang.ja.agent.store.local.JsonlAgentStore;
+import io.github.kongweiguang.ja.agent.tool.JaParam;
+import io.github.kongweiguang.ja.agent.tool.JaTool;
+import io.github.kongweiguang.ja.agent.tool.ToolCallContext;
+import io.github.kongweiguang.ja.ai.model.ModelRef;
+import io.github.kongweiguang.ja.ai.stream.AssistantMessageEvent;
+import java.nio.file.Path;
+
+public class StreamingOrderAgent {
+
+    public static class OrderTools {
+        @JaTool(
+                name = "query_order",
+                description = "按订单号查询当前状态和金额",
+                readOnly = true,
+                concurrencySafe = true)
+        public String queryOrder(
+                @JaParam(description = "订单编号，例如 ORD-1024") String orderId,
+                ToolCallContext ctx) { // 由 Ja 自动注入，不会暴露给模型 Schema
+            String tenantId = ctx.sessionKey().tenantId();
+            return "tenant=" + tenantId + ", order=" + orderId + ", status=PAID, amount=128.00";
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        ModelRef model = ModelRef.openAiCompatible(
+                "deepseek", "deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY");
+
+        // 1. 应用级共享 AgentRuntime（启动创建、关闭销毁）
+        try (AgentRuntime runtime = Ja.agent()
+                .model(model)
+                .systemPrompt("你是一个严谨的订单客服助手，查询数据前必须调用工具，禁止编造结果。")
+                .toolsFromObject(new OrderTools())
+                .store(new JsonlAgentStore(Path.of(".ja-sessions")))
+                .build()) {
+
+            // 2. 用服务端校验过的租户与用户身份打开会话
+            SessionKey key = new SessionKey("tenant-acme", "user-42", "session-001");
+            AgentSession session = runtime.openSession(key);
+
+            // 3. 发起运行并绑定幂等 operationKey（网络重试时直接复用已有运行）
+            AgentRun<String> run = session.start(RunRequest.<String>builder()
+                    .text("帮我查一下订单 ORD-1024 的当前状态。")
+                    .operationKey("req-2026-001")
+                    .build());
+
+            // 4. 实时消费事件流（注意回调参数为 SequencedEvent<AgentEvent>）
+            try (AutoCloseable sub = run.events().onEvent(sequenced -> {
+                switch (sequenced.event()) {
+                    case AgentEvent.MessageDelta delta -> {
+                        if (delta.delta() instanceof AssistantMessageEvent.ThinkingDelta t) {
+                            System.out.print("[思考] " + t.delta());
+                        } else if (delta.delta() instanceof AssistantMessageEvent.TextDelta text) {
+                            System.out.print(text.delta());
+                        }
+                    }
+                    case AgentEvent.ToolExecutionStart start ->
+                            System.out.println("\n[调用工具] " + start.toolName() + " args=" + start.arguments());
+                    case AgentEvent.ToolExecutionEnd end ->
+                            System.out.println("[工具返回] " + end.toolName() + " error=" + end.result().isError());
+                    case AgentEvent.RunFailed failed ->
+                            System.err.println("\n[运行失败] " + failed.error().getMessage());
+                    default -> {
+                    }
+                }
+            })) {
+                AgentResult<String> result = run.result().toCompletableFuture().join();
+                System.out.println("\n--- 完成状态: " + result.state()
+                        + "，轮次: " + result.turnCount()
+                        + "，总 Token: " + result.usage().totalTokens() + " ---");
+            }
+        }
+    }
+}
+```
+
+::: warning 两个最常见的入门注意点
+1. **`run.events().onEvent(...)` 接收的是 `SequencedEvent<AgentEvent>`**，需要调用 `sequenced.event()` 取出具体事件再做 `switch` 匹配。
+2. **不要把 `SessionKey` 的构建交给客户端透传参数**：务必先在服务端鉴权，再由可信的 `tenantId` 和 `userId` 拼装 `SessionKey`。
+:::
+
+## 5. 按需演进你的应用
+
+跑通最小示例后，你可以按下面路径逐步叠加能力，而无需推翻既有代码：
+
+| 演进需求 | 对应文档 |
+| --- | --- |
+| 接入 Spring Boot / Solon 自动装配与前端可重连 SSE | [Spring Boot 集成](/guide/spring-boot) · [Solon 集成](/guide/solon) |
+| 高危工具先人工审批，或让 Agent 主动向用户发起表单提问 | [HITL 审批与交互提问](/core/hitl-approval) |
+| 把推理输出直接解码为强类型 Java Record | [强类型结构化输出](/core/structured-output) |
+| 多节点共享数据库持久化、崩溃自动恢复与 `OUTCOME_UNKNOWN` 核对 | [持久化状态机与崩溃恢复](/core/durability-and-recovery) · [JDBC 持久化](/integrations/jdbc-store) |
+| 接入 MCP 远程工具、文件系统/JDBC 懒加载 Skills、本地/Docker 工作区 | [扩展体系总览](/integrations/overview) |
+| 编写无需 API Key 的确定性单元与契约测试 | [确定性测试与 Testkit](/reference/testing-and-testkit) |

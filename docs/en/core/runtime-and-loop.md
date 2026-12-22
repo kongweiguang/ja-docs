@@ -1,40 +1,25 @@
 <!-- @author kongweiguang -->
 
-# Runtime and the Pi dual loop
+# Runtime, Dual Loop & Events
 
-## Runtime, session, run
-
-| Type | Responsibility |
-| --- | --- |
-| `AgentRuntime` | Freezes model routing, tools, middleware, stores, queue policies, and extensions; owns shared execution resources |
-| `AgentSession` | A tenant-scoped facade for prompts, history, approvals, and child tasks |
-| `AgentRun` | Identity, state, replayable events, terminal result, and cooperative abort for one execution |
-
-A runtime is normally application-scoped. A session is opened by `SessionKey(tenantId, userId, sessionId)`. Execution is serial within a session and parallel across independent sessions.
-
-## Two loops, two queues
+Every run—initial prompt, HITL resume, child wake-up, or crash recovery—advances through the single deterministic **`RunEngine.advance(...)`** state machine across 6 phases:
 
 ```text
-Outer loop: accept prompt ─ run inner loop ─ drain FollowUpQueue ─ next run / finish
-                              │
-Inner loop: model ─ preflight ─ tool batch ─ results ─ model
-                              ↑
-                   SteeringQueue feeds the current run
+PREPARE_TURN → CALL_MODEL → PREPARE_TOOLS → EXECUTE_TOOLS → FINALIZE_TURN → FINALIZE_RUN
 ```
 
-`SteeringQueue` injects guidance into an active inner loop. `FollowUpQueue` starts later user turns after natural completion. Each queue supports `QueueDrainMode.ALL` or `ONE_AT_A_TIME`; the default is one message per drain.
+## Dual Queues: Steering vs Follow-up
 
-## Runtime invariants
+- **`session.steer(UserMessage)`**: Drained between tool execution and the next model call (`ONE_AT_A_TIME` or `ALL`), letting users redirect an active run mid-flight.
+- **`session.followUp(UserMessage)`**: Drained when the inner tool loop completes naturally, queueing subsequent tasks before the run finishes.
 
-1. Session work is serial; separate sessions can run concurrently on JDK 21 virtual threads.
-2. Steering is handled by the inner loop; follow-ups are handled by the outer loop.
-3. Schema checks, guardrails, middleware, and approval freezing precede tool side effects; parallel results commit in the model's original call order.
-4. A length-truncated model response never executes its tool calls.
-5. Cancellation closes visible but unexecuted calls with aborted results.
-6. Tool output defaults to 64 KiB / 2,000 lines, with UTF-8-safe head and tail cropping; non-prunable results are retained.
-7. Session entries are append-only; branch changes the tip and stale CAS writes fail.
-8. Each event subscriber has a bounded queue; slow subscribers are detached, and SSE disconnects do not cancel the run.
+## Multi-Profile Routing & Governance
 
-`AgentRun.events()` exposes an `EventStream<AgentEvent, AgentResult>` with replay history, result completion, and cancellation. A stream subscription and run lifetime are separate resources.
+- **`RunProfile` & `TurnPlanner`**: Register multiple named profiles (each with its own `defaultModel`, `candidateModels`, `systemPrompt`, `allowedTools`, `defaultBudget`, `loopGuardPolicy`, `thinkingLevel`, and `subRunPolicy`), and select them per request via `RunRequest.builder().profileId(...)`.
+- **`RunBudget`**: Enforces caps on `maxModelCalls`, `maxToolCalls`, `maxInputTokens`, `maxOutputTokens`, `maxTotalTokens`, `maxActiveDuration`, `deadline`, and `maxCost`.
+- **`LoopGuardPolicy`**: Detects repeated identical tool calls (default `repeatThreshold=3` in `windowSize=8`) or consecutive failures (`3`), injecting a self-correction hint before terminating. Exempts `ask_user` and `wait_subtasks`.
+- **`ExecutionAdmissionPolicy`**: Bounds concurrent runs globally (`64`), per tenant (`16`), tools per run (`4`), and tools globally (`32`).
 
-[HITL approval](/en/core/hitl-approval) · [Structured output](/en/core/structured-output)
+## 27 Typed `AgentEvent` Variants & `EventDelivery`
+
+`AgentEvent` is a sealed interface with 27 immutable records. Only `MessageDelta` and `ToolExecutionUpdate` are live-only; the other **25 milestone events** persist to `RunEventJournal` for reconnectable replay. `EventDelivery` uses subscribe-before-replay with the 3-part cursor `journalCursor:streamEpoch:liveSequence` and emits explicit `stream.gap` frames when buffers overflow or server epochs advance.

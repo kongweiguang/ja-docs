@@ -2,172 +2,103 @@
 
 # Quickstart
 
-Follow five small steps to go from a zero-credential mock run to persistent multi-turn chat, custom tools, live event streaming, and multi-user concurrency.
+## Prerequisites
 
-## Requirements and install
+- **JDK 21+** (no `--enable-preview` needed)
+- **Enable `-parameters`** in your Java compiler so `@JaTool` preserves parameter names for JSON Schema generation.
 
-Ja `0.3.1` requires **JDK 21+** (no `--enable-preview`) and **Maven 3.9+** or Gradle 8+.
+```xml
+<dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>io.github.kongweiguang</groupId>
+      <artifactId>ja-bom</artifactId>
+      <version>1.0.0</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
 
-| Project type | Recommended artifact |
-| --- | --- |
-| Standalone pure Java | `ja-agent-core` (pulls `ja-ai`) |
-| Spring Boot 3.5 service | `ja-agent-spring-boot-starter` |
-| Solon 4.1 service | `ja-agent-solon-starter` (plus optional `solon-web-sse`) |
-
-::: code-group
-
-```xml [Maven]
-<dependency>
-  <groupId>io.github.kongweiguang</groupId>
-  <artifactId>ja-agent-core</artifactId>
-  <version>0.3.1</version>
-</dependency>
+<dependencies>
+  <dependency>
+    <groupId>io.github.kongweiguang</groupId>
+    <artifactId>ja-agent-core</artifactId>
+  </dependency>
+</dependencies>
 ```
 
-```kotlin [Gradle Kotlin DSL]
-dependencies {
-    implementation("io.github.kongweiguang:ja-agent-core:0.3.1")
-}
-```
-
-:::
-
-::: tip Enable `-parameters`
-When using `@JaTool`, set `<parameters>true</parameters>` in `maven-compiler-plugin` so Ja derives JSON Schema property names from compiled Java parameter names.
-:::
-
-## 1. Zero-credential Mock run
+## 1. 5-Line Mock Quickstart (Zero Credentials)
 
 ```java
+import io.github.kongweiguang.ja.agent.AgentRuntime;
 import io.github.kongweiguang.ja.agent.Ja;
-import io.github.kongweiguang.ja.agent.application.AgentRuntime;
-import io.github.kongweiguang.ja.agent.domain.run.AgentResult;
-import io.github.kongweiguang.ja.ai.domain.model.ModelRef;
+import io.github.kongweiguang.ja.agent.run.AgentResult;
+import io.github.kongweiguang.ja.agent.run.AgentRun;
+import io.github.kongweiguang.ja.ai.model.ModelRef;
 
-public class HelloJa {
-    public static void main(String[] args) {
-        try (AgentRuntime runtime = Ja.agent()
-                .model(ModelRef.mock("quickstart"))
-                .build()) {
-            AgentResult result = runtime.openSession()
-                    .prompt("Hello from Ja")
-                    .result().toCompletableFuture().join();
-            System.out.println(result.finalMessage().text());
-        }
+try (AgentRuntime runtime = Ja.agent().model(ModelRef.mock("quickstart")).build()) {
+    AgentRun<String> run = runtime.openSession().prompt("Hello from Ja");
+    AgentResult<String> result = run.result().toCompletableFuture().join();
+    if (result.isSuccess() && result.finalMessage() != null) {
+        System.out.println(result.finalMessage().text());
     }
 }
 ```
 
-## 2. Real model + persistent multi-turn sessions
+## 2. Streaming Agent with `@JaTool`, Persistence & Idempotency
 
 ```java
+import io.github.kongweiguang.ja.agent.AgentRuntime;
+import io.github.kongweiguang.ja.agent.Ja;
+import io.github.kongweiguang.ja.agent.event.AgentEvent;
+import io.github.kongweiguang.ja.agent.run.AgentRun;
+import io.github.kongweiguang.ja.agent.run.RunRequest;
+import io.github.kongweiguang.ja.agent.session.SessionKey;
+import io.github.kongweiguang.ja.agent.store.local.JsonlAgentStore;
+import io.github.kongweiguang.ja.agent.tool.JaParam;
+import io.github.kongweiguang.ja.agent.tool.JaTool;
+import io.github.kongweiguang.ja.agent.tool.ToolCallContext;
+import io.github.kongweiguang.ja.ai.model.ModelRef;
+import io.github.kongweiguang.ja.ai.stream.AssistantMessageEvent;
+import java.nio.file.Path;
+
+public class OrderTools {
+    @JaTool(name = "query_order", description = "Look up order status by ID", readOnly = true)
+    public String queryOrder(
+            @JaParam(description = "Order ID, e.g. ORD-1024") String orderId,
+            ToolCallContext ctx) {
+        return "tenant=" + ctx.sessionKey().tenantId() + ", order=" + orderId + ", status=PAID";
+    }
+}
+
 ModelRef model = ModelRef.openAiCompatible(
         "deepseek", "deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY");
-SessionKey key = new SessionKey("tenant-demo", "alice", "note-session-1");
+// Also supported: ModelRef.openAi(...), ModelRef.openAiResponses(...),
+// ModelRef.anthropic(...), ModelRef.gemini(...)
 
 try (AgentRuntime runtime = Ja.agent()
         .model(model)
-        .sessionStore(new JsonlSessionStore(Path.of(".ja-sessions")))
+        .systemPrompt("You are a careful backend assistant.")
+        .toolsFromObject(new OrderTools())
+        .store(new JsonlAgentStore(Path.of(".ja-sessions")))
         .build()) {
-    var session = runtime.openSession(key);
-    session.prompt("My name is Alice and I am preparing a Java 21 talk.")
-            .result().toCompletableFuture().join();
-    var reply = session.prompt("What is my name and topic?")
-            .result().toCompletableFuture().join();
-    System.out.println(reply.finalMessage().text());
-}
-```
+    var session = runtime.openSession(new SessionKey("tenant-acme", "user-42", "session-001"));
+    AgentRun<String> run = session.start(RunRequest.<String>builder()
+            .text("Check the status of order ORD-1024.")
+            .operationKey("req-2026-001")
+            .build());
 
-Other built-in factories: `ModelRef.openAi("gpt-4.1-mini")`, `ModelRef.openAiResponses("gpt-4.1-mini")`, and `ModelRef.anthropic("claude-sonnet-4-5")`. `ModelRef` holds a credential ID, never a raw API key.
-
-## 3. Add a `@JaTool`
-
-```java
-public static class TimeTools {
-    @JaTool(name = "current_time", description = "Get current time in a timezone", readOnly = true)
-    public String currentTime(
-            @JaParam(description = "IANA timezone, e.g. Asia/Shanghai") String timezone) {
-        return ZonedDateTime.now(ZoneId.of(timezone)).toString();
-    }
-}
-```
-
-Register it with `.toolsFromObject(new TimeTools())` (or annotate with `@Component` when using the Spring Boot or Solon starter).
-
-## 4. Complete minimal streaming Agent
-
-Here is a self-contained `StreamingAgent.java` you can copy and run directly—covering `AgentRuntime` setup, live streaming subscriptions, tool progress events, and a terminal summary:
-
-```java
-import io.github.kongweiguang.ja.agent.Ja;
-import io.github.kongweiguang.ja.agent.application.AgentRuntime;
-import io.github.kongweiguang.ja.agent.domain.event.AgentEvent;
-import io.github.kongweiguang.ja.agent.domain.run.AgentResult;
-import io.github.kongweiguang.ja.agent.domain.run.AgentRun;
-import io.github.kongweiguang.ja.ai.domain.model.ModelRef;
-import io.github.kongweiguang.ja.ai.domain.stream.AssistantMessageEvent;
-
-public class StreamingAgent {
-    public static void main(String[] args) throws Exception {
-        // Export first: export DEEPSEEK_API_KEY=your_api_key
-        // For a zero-credential smoke run, swap to ModelRef.mock("quickstart") (empty output unless scripted with MockModelProvider#enqueueText)
-        ModelRef model = ModelRef.openAiCompatible(
-                "deepseek",
-                "deepseek-chat",
-                "https://api.deepseek.com/v1",
-                "DEEPSEEK_API_KEY");
-
-        try (AgentRuntime runtime = Ja.agent()
-                .model(model)
-                .systemPrompt("You are a concise backend assistant.")
-                .build()) {
-            AgentRun run = runtime.openSession()
-                    .prompt("Summarize in 3 sentences where Java 21 virtual threads shine.");
-
-            try (AutoCloseable sub = run.events().onEvent(sequenced -> {
-                switch (sequenced.event()) {
-                    case AgentEvent.MessageDelta delta -> {
-                        if (delta.delta() instanceof AssistantMessageEvent.TextDelta text) {
-                            System.out.print(text.delta());
-                            System.out.flush();
-                        } else if (delta.delta() instanceof AssistantMessageEvent.ThinkingDelta thinking) {
-                            System.out.print(thinking.delta());
-                            System.out.flush();
-                        }
-                    }
-                    case AgentEvent.ToolExecutionStart start ->
-                            System.out.println("\n[tool] " + start.toolName());
-                    case AgentEvent.ToolExecutionEnd end ->
-                            System.out.println("[tool done] " + end.toolName() + " error=" + end.result().isError());
-                    case AgentEvent.RunFailed failed ->
-                            System.err.println("\n[failed] " + failed.error().getMessage());
-                    default -> {
-                    }
-                }
-            })) {
-                AgentResult result = run.result().toCompletableFuture().join();
-                System.out.printf("%n%n[done] state=%s turns=%d totalTokens=%d%n",
-                        result.state(), result.turns(), result.totalUsage().totalTokens());
-            }
+    try (AutoCloseable sub = run.events().onEvent(sequenced -> {
+        switch (sequenced.event()) {
+            case AgentEvent.MessageDelta d when d.delta() instanceof AssistantMessageEvent.TextDelta t ->
+                    System.out.print(t.delta());
+            case AgentEvent.ToolExecutionStart s ->
+                    System.out.println("\n[tool] " + s.toolName());
+            default -> {}
         }
+    })) {
+        run.result().toCompletableFuture().join();
     }
 }
 ```
-
-Sample output:
-
-```text
-Java 21 virtual threads shine in high-concurrency, I/O-bound backend services such as HTTP, RPC, and database calls.
-They let you keep straightforward synchronous code while scaling to large numbers of concurrent connections.
-For CPU-bound workloads, prefer a bounded thread pool or parallel streams.
-
-[done] state=COMPLETED turns=1 totalTokens=128
-```
-
-Adding `.toolsFromObject(new TimeTools())` on `Ja.agent()` automatically streams tool start and completion events through the same subscriber. Closing `sub` only unsubscribes that viewer; it never aborts the background run.
-
-## 5. Multi-user concurrency
-
-Create **one shared `AgentRuntime`** per application and open sessions per authorized `SessionKey(tenantId, userId, sessionId)`. Calls within the same session serialize automatically, while independent sessions run concurrently on JDK 21 virtual threads.
-
-[Spring Boot](/en/guide/spring-boot) · [Solon](/en/guide/solon) · [AI Coding Skill](/en/guide/ai-skill)

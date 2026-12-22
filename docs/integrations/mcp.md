@@ -1,67 +1,129 @@
 <!-- @author kongweiguang -->
 
-# MCP（Model Context Protocol）
+# MCP 扩展（`ja-agent-mcp`）
 
-如果已有外部 MCP 服务（例如文档检索、工单系统、内部网关），不需要再把它的接口重写一遍 Java `@JaTool`。引入 `ja-agent-mcp` 后，就能通过 Streamable HTTP 把远端工具挂到 Agent 里。
+**Model Context Protocol（MCP）** 正在成为连接外部数据源、SaaS 服务与跨语言工具的标准协议。`ja-agent-mcp` 为 Ja 提供了轻量、生产级的 **Streamable HTTP MCP 客户端**（协议版本 `2025-03-26`）、**`McpExtension` 运行时扩展**以及底层的 **`StdioMcpTransport` SPI**。
 
-## 1. 添加依赖
+核心亮点：
+- **懒发现与不阻塞启动**：构造 `McpExtension` 时不发任何网络请求，首次取快照或显式 `start()` 时才通过虚拟线程并发发现各 MCP 服务；
+- **单服务故障隔离**：某个远端 MCP 服务宕机或超时，只会将其自身标记为不可用（`McpServerStatus`），绝不拖垮整个 `AgentRuntime` 或其他健康的 MCP 服务；
+- **动态工具刷新合并**：自动监听 `notifications/tools/list_changed`，通过 `refreshCoalesceDelay`（默认 `50ms`）合并短时间内的变更风暴；
+- **按租户与凭据隔离远端会话**：自动按 `(serverId, tenantId, [userId], sha256(credentialHeaders))` 隔离远端 `Mcp-Session-Id` 并透传 W3C Trace Context。
 
-::: code-group
+## 1. 引入依赖
 
-```xml [Maven]
+```xml
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-mcp</artifactId>
-  <version>0.3.1</version>
+  <version>1.0.0</version>
 </dependency>
 ```
 
-```kotlin [Gradle Kotlin DSL]
-dependencies {
-    implementation("io.github.kongweiguang:ja-agent-mcp:0.3.1")
-}
-```
-
-:::
-
-## 2. 挂载 MCP 服务
+## 2. 快速接入 Streamable HTTP MCP 服务
 
 ```java
+import io.github.kongweiguang.ja.agent.AgentRuntime;
 import io.github.kongweiguang.ja.agent.Ja;
-import io.github.kongweiguang.ja.agent.application.AgentRuntime;
-import io.github.kongweiguang.ja.mcp.application.McpExtension;
-import io.github.kongweiguang.ja.mcp.domain.McpServerConfig;
+import io.github.kongweiguang.ja.agent.mcp.McpCredentialResolver;
+import io.github.kongweiguang.ja.agent.mcp.McpExtension;
+import io.github.kongweiguang.ja.agent.mcp.McpServerConfig;
+import io.github.kongweiguang.ja.agent.mcp.McpServerStatus;
+import io.github.kongweiguang.ja.agent.trace.ExecutionTraceBridge;
 import java.net.URI;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
 
-McpServerConfig docs = new McpServerConfig(
-        "docs",
-        URI.create("https://mcp.example.com/mcp"));
+// 1. 定义多个 MCP 服务配置
+McpServerConfig docsServer = new McpServerConfig(
+        "docs",                                       // serverId（唯一标识）
+        URI.create("https://mcp.example.com/docs"),   // Streamable HTTP 端点
+        Map.of("X-Client", "ja-agent"),               // 静态请求头
+        Duration.ofSeconds(30),                       // 单次请求超时
+        false,                                        // 是否默认需要人工审批（注意：默认值为 true！）
+        "docs",                                       // 可选工具名前缀（null 则默认 mcp_<serverId>_<tool>）
+        false                                         // 是否把 userId 也纳入远端 Mcp-Session-Id 隔离维度
+);
 
-try (McpExtension mcp = new McpExtension(docs);
-     AgentRuntime runtime = Ja.agent()
-             .model(model)
-             .extension(mcp)
-             .build()) {
-    // 首次使用时自动懒发现远端工具
-    var result = runtime.openSession()
-            .prompt("查一下我们内部的发布规范。")
-            .result().toCompletableFuture().join();
-    System.out.println(result.finalMessage().text());
+McpServerConfig billingServer = new McpServerConfig(
+        "billing",
+        URI.create("https://mcp.example.com/billing")); // 简写构造：超时 30s、默认 requiresApproval=true
+
+// 2. 动态按租户注入鉴权头（动态头大小写不敏感地覆盖静态头）
+McpCredentialResolver credentialResolver = ctx -> {
+    String tenantToken = tokenService.getMcpToken(ctx.serverId(), ctx.sessionKey().tenantId());
+    return Map.of("Authorization", "Bearer " + tenantToken);
+};
+
+// 3. 创建 McpExtension 并挂载到 AgentRuntime（OWNED 所有权，随 runtime.close() 自动关闭）
+try (AgentRuntime runtime = Ja.agent()
+        .model(model)
+        .extension(new McpExtension(
+                List.of(docsServer, billingServer),
+                credentialResolver,
+                ExecutionTraceBridge.noop()))
+        .build()) {
+    // 模型现在可直接调用 docs_* 与 billing_* 远程工具！
 }
 ```
 
-`McpServerConfig(id, endpoint)` 默认使用 **30 秒**单次传输超时，并且**默认要求审批**（把远端外部工具当作高风险能力处理）。需要传鉴权 Header、前缀或调整审批标志时使用完整构造器；Header 里的 token 请从 Secret Manager 读取，不要写进源码或日志。
+## 3. `McpServerConfig` 全部配置项
 
-在 Spring Boot / Solon 中，把 `McpExtension` 注册为 `@Bean` 即可自动参与装配。
+| 字段 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `String` | 必填 | 服务唯一标识（同个 `McpExtension` 内禁止重复） |
+| `endpoint` | `URI` | 必填 | MCP Streamable HTTP 端点 |
+| `headers` | `Map<String, String>` | `Map.of()` | 静态附加 HTTP 头 |
+| `timeout` | `Duration` | `30s` | 请求超时；懒发现阶段的整体截止时间为 `2 * timeout` |
+| `requiresApproval` | `boolean` | **`true`** | 安全默认：远程 MCP 工具默认全部要求人工审批！仅对确认只读/安全的服务显式设为 `false` |
+| `toolPrefix` | `String` | `null` | 工具前缀；非空时映射为 `<prefix>_<tool>`，为空时映射为 `mcp_<serverId>_<tool>`（超 64 字符自动截断并附 8 位 SHA-256） |
+| `includeUserInSessionScope` | `boolean` | `false` | 是否将 `userId` 加入远端 `Mcp-Session-Id` 分桶（默认按 `serverId + tenantId + 凭据指纹` 隔离） |
 
-## 懒发现与故障隔离
+### 远程工具适配默认标志（`McpToolAdapter`）
 
-- 工具目录在首次使用时懒加载，也可调用 `refresh()` 主动刷新快照。
-- 每个 MCP server 有独立的客户端和健康状态；**某一个服务连不上或发现失败，不会拖垮其他正常服务。**
-- 远端工具调用同样经过 Ja 的 Schema 校验、`ToolGuardrail` 和审批检查。
+由于远程 MCP 工具的内部行为对宿主 JVM 不透明，`McpToolAdapter` 默认采用最安全的保守标志：
+- `readOnly = false`
+- `concurrencySafe = false`
+- `evictable = true`、`prunable = true`
+- `requiresApproval = config.requiresApproval()`（默认 `true`）
+- `replayPolicy = ReplayPolicy.NEVER`（崩溃恢复时绝不盲目重放远程写操作）
 
-::: warning 端点信任边界
-只接入管理员审核过的 MCP endpoint，做好出口访问控制、TLS 校验和超时限制。远端返回的工具描述和内容一律视为不可信外部输入。
+## 4. 健康巡检、手动刷新与 Prompts / Resources 端口
+
+### 查看服务可用性状态与主动刷新
+
+```java
+McpExtension mcp = new McpExtension(List.of(docsServer, billingServer));
+mcp.refresh(); // 显式触发并发刷新（可选传入 CancellationToken）
+
+for (McpServerStatus status : mcp.statuses()) {
+    // errorMessage 已自动经 SensitiveDataSanitizer 脱敏并截断至 256 字符
+    System.out.printf("server=%s available=%s tools=%d err=%s%n",
+            status.serverId(), status.available(), status.toolCount(), status.errorMessage());
+}
+```
+
+### 直接消费远端 MCP Prompts 与 Resources
+
+`StreamableHttpMcpClient` 除了实现 `McpClient`（工具发现与调用），还实现了可选的 **`McpPromptClient`** 与 **`McpResourceClient`** 端口，支持游标自动翻页（上限 `1000` 页）、单响应 8 MiB 大小硬保护、401/403 响应体静默丢弃以及 SSE 早返回（收到匹配的 JSON-RPC 响应后立即返回，不被长连接阻塞）：
+
+```java
+import io.github.kongweiguang.ja.agent.mcp.McpRequestContext;
+import io.github.kongweiguang.ja.agent.mcp.transport.StreamableHttpMcpClient;
+import io.github.kongweiguang.ja.ai.stream.CancellationToken;
+
+try (StreamableHttpMcpClient client = new StreamableHttpMcpClient(docsServer)) {
+    client.initialize(CancellationToken.NONE);
+    var resources = client.listResources(McpRequestContext.of("docs", sessionKey), CancellationToken.NONE);
+    var prompts = client.listPrompts(McpRequestContext.of("docs", sessionKey), CancellationToken.NONE);
+}
+```
+
+## 5. `StdioMcpTransport`（底层传输 SPI）
+
+对于本地子进程型 MCP 服务，`io.github.kongweiguang.ja.agent.mcp.transport.StdioMcpTransport` 提供了直接基于 `ProcessBuilder`（无 Shell 注入风险）的 line-delimited JSON-RPC 2.0 传输实现，内置虚拟线程 stdout/stderr 抽取、有界脱敏 stderr 环形诊断缓冲（默认 64 行 / 16 KiB，`stderrDiagnostics()`）、`notifications/tools/list_changed` 监听与优雅 → 强制子进程树销毁。
+
+::: tip 架构边界说明
+当前 `StdioMcpTransport` 是底层 `McpTransport` SPI（用于自定义本地 JSON-RPC 传输或自建 `McpClient` 封装）；开箱即用的 `McpExtension(McpServerConfig...)` 默认装配的是面向后端微服务部署的 `StreamableHttpMcpClient`。如果业务需要把自定义 `McpClient` 挂入扩展，请使用 `new McpExtension(configs, clientFactory)` 构造函数。
 :::
-
-[Skills 懒加载](/integrations/skills) · [工具与安全守卫](/core/tools-and-guardrails)

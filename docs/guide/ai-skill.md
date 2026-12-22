@@ -2,61 +2,54 @@
 
 # AI 编程 Skill（`SKILL.md`）
 
-如果你平时用 Claude Code、Cursor、Codex 或 Antigravity 写代码，可以直接把 Ja 自带的 `SKILL.md` 放进项目。它相当于一份专门给 AI 看的速查手册，里面写清了 Ja `0.3.1` 的全部模块坐标、容易写错的 API 对照表，以及经过核对的代码模板。
+如果你正在使用 **Claude Code**、**Cursor**、**Codex** 或 **Antigravity** 等 AI 编程助手开发基于 Ja 1.0 的 Java 后端应用，建议将官方 `ja-agent` Skill 安装到你的业务仓库中。
 
-## 文件在哪里？
+## 为什么推荐安装？
 
-Skill 源文件位于 Ja 主仓库根目录：
+大模型在没有项目上下文时，很容易混淆不同 Java Agent 框架的 API，或生成旧版 `0.3.x` 的废弃包名和类名。官方 `SKILL.md` 收录了：
 
-- [`SKILL.md`](https://github.com/kongweiguang/Ja/blob/main/SKILL.md)
+- **Ja 1.0.0 全套 12 个库模块的 Maven 坐标与根包名**；
+- **红线规范（NEVER / ALWAYS）**：如禁止按请求创建 `AgentRuntime`、禁止硬编码密钥、禁止在虚拟线程中依赖 `ThreadLocal`、禁止在 SSE 断线时取消 `AgentRun`；
+- **高频 API 防错对照表**：精准纠正 `.sessionStore()` → `.store()`、`approval` → `suspension`、`AgentRun<T>` 统一返回、`GuardrailDecision` 5 种形态、`PromptSection(name, order, content)` 参数顺序等常见幻觉；
+- **10 段经源码与测试验证的开箱代码模板**：覆盖纯 Java、流式事件、工具与守卫、HITL 审批、结构化输出、多模态与子任务、Spring Boot、Solon、生产扩展及单元测试。
 
-## 安装到你的项目
+## 安装方式
 
-把 `SKILL.md` 复制到对应工具的技能目录即可：
+从主仓库获取最新的 [`SKILL.md`](https://github.com/kongweiguang/Ja/blob/main/SKILL.md) 并放入你的业务项目对应的 Skills 目录即可：
 
 ::: code-group
 
-```bash [Antigravity / Codex / 通用]
+```bash [通用 (.agents/skills — Codex / Antigravity / Cursor)]
 mkdir -p .agents/skills/ja-agent
 curl -fsSL https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md \
   -o .agents/skills/ja-agent/SKILL.md
 ```
 
-```bash [Claude Code]
+```bash [Claude Code (.claude/skills)]
 mkdir -p .claude/skills/ja-agent
 curl -fsSL https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md \
   -o .claude/skills/ja-agent/SKILL.md
 ```
 
 ```powershell [Windows PowerShell]
-New-Item -ItemType Directory -Force -Path ".agents/skills/ja-agent" | Out-Null
-Invoke-WebRequest -Uri "https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md" `
-  -OutFile ".agents/skills/ja-agent/SKILL.md"
+New-Item -ItemType Directory -Force -Path .agents\skills\ja-agent | Out-Null
+Invoke-WebRequest `
+  -Uri https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md `
+  -OutFile .agents\skills\ja-agent\SKILL.md
 ```
 
 :::
 
-如果本地已经克隆了 Ja 仓库，也可以直接复制仓库根目录的 `SKILL.md`，不需要联网下载。
+## 高频防错速览（Ja 1.0.0）
 
-## 它能帮 AI 避开哪些坑？
-
-| 容易写错的地方 | `SKILL.md` 里的正确约束 |
+| 常见错误 / 旧版 `0.3.x` 写法 | Ja 1.0.0 正确写法 |
 | --- | --- |
-| 每次请求都新建 `AgentRuntime` | 应用级单例共享，按请求 `openSession(SessionKey)` |
-| 误写 `batch.requests()` | 提示使用 `batch.approvals()` 和 `view.request().approvalId()` |
-| 误写 `@JaParam(name = "...")` | 明确 `@JaParam` 没有 `name` 属性，必须配合 `-parameters` |
-| 误写 `GuardrailDecision.allow()` | 给出 sealed record 构造 `new GuardrailDecision.Allow()` / `Deny` / `Transform` / `Ask` |
-| 误用 `OutputStrategyMode.NATIVE_SCHEMA` | 明确枚举名为 `NATIVE_JSON_SCHEMA`，并推荐 `OutputContracts.forRecord(...)` |
-| 误将 SSE 断连写成 `run.abort()` | 明确断连只释放订阅句柄，不能取消后台运行 |
-| 混入厂商 SDK 或 Jackson 3 | 禁止 `com.openai:*`、`com.anthropic:*`、`tools.jackson.core:*` |
-
-## 常用提问示例
-
-装好 Skill 后，可以直接这样跟助手沟通：
-
-- “用 Ja `0.3.1` + Solon Starter 写一个带 `query_order` 工具和可重连 SSE 的 Controller。”
-- “给 `refund_order` 加上 HITL 人工审批，并在另一个接口里批准后恢复原 `AgentRun`。”
-- “用 `OutputContracts.forRecord` 把故障日志分析结果提取成 Java Record。”
-- “用 `MockModelProvider` 给我的工具调用链路补一段离线单元测试。”
-
-[快速开始](/guide/quickstart) · [Spring Boot 集成](/guide/spring-boot) · [Solon 集成](/guide/solon)
+| `Ja.agent().sessionStore(store)` | `Ja.agent().store(store)` |
+| `session.prompt(text, operationKey)` | `session.start(RunRequest.<String>builder().text(text).operationKey(opKey).build())` |
+| `StructuredAgentRun<T>` / `.structuredResult()` | 统一 `AgentRun<T>` / `.result()` → `CompletionStage<AgentResult<T>>` |
+| `session.pendingApprovals()` / `session.resume(...)` | `session.openSuspension(runId)` / `session.submitSuspension(runId, batchId, submission)` |
+| `new FileSystemSkillSource(Path.of("skills"))` | `new FileSystemSkillSource("fs", Path.of("skills"))`（首参 `sourceId` 必填） |
+| `new WorkspaceExtension(provider, policy)` | `new WorkspaceExtension(provider)`（单一策略源 `provider.policy()`） |
+| `new PromptSection(name, content, order)` | `new PromptSection(name, order, content)`（`order` 在 `content` 之前） |
+| `run.events().onEvent(event -> ...)` 直接当 `AgentEvent` | 回调参数是 `SequencedEvent<AgentEvent>`，需用 `sequenced.event()` 解包 |
+| `InMemorySessionStore` / `JdbcSessionStore` | `InMemoryAgentStore` / `JsonlAgentStore` / `JdbcAgentStore` |

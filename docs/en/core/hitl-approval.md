@@ -1,28 +1,45 @@
 <!-- @author kongweiguang -->
 
-# Human-in-the-loop (HITL) approval
+# Human-in-the-Loop (HITL) Suspension & `ask_user`
 
-Mark risky tools with `@JaTool(requiresApproval = true)` or return `new GuardrailDecision.Ask("reason")` from a `ToolGuardrail`. Ja freezes arguments, persists the batch without side effects, suspends the run, and resumes the exact same `AgentRun` once an operator submits a decision.
+Ja `1.0.0` unifies tool approval (`APPROVAL`), structured user input (`USER_INPUT`), and child-run waits (`CHILD_WAIT`) under a single durable **`SuspensionBatch`** model. Suspended runs produce zero tool side effects, release their lease, and resume seamlessly across HTTP requests or cluster nodes.
+
+## Approval & Resume Flow
 
 ```java
-AgentRun run = session.prompt("Refund order ORD-1024 for 128.00");
-run.result().toCompletableFuture().join();
+import io.github.kongweiguang.ja.agent.event.AgentEvent;
+import io.github.kongweiguang.ja.agent.run.AgentRun;
+import io.github.kongweiguang.ja.agent.suspension.*;
+import java.util.concurrent.CompletableFuture;
 
-session.pendingApprovals().ifPresent((ApprovalBatchView batch) -> {
-    for (ApprovalView view : batch.approvals()) {
-        ApprovalSubmission submission = new ApprovalSubmission(
-                view.request().approvalId(),
-                batch.expectedSessionVersion(),
-                ApprovalDecision.APPROVE, // or ApprovalDecision.DENY
-                "Verified by finance");
-        AgentRun resumed = session.resume(submission, "operator-alice");
-        System.out.println(resumed.result().toCompletableFuture().join().finalMessage().text());
+AgentRun<String> run = session.prompt("Refund order ORD-1024 for $128.");
+CompletableFuture<SuspensionBatch> suspended = new CompletableFuture<>();
+
+try (AutoCloseable sub = run.events().onEvent(sequenced -> {
+    if (sequenced.event() instanceof AgentEvent.SuspensionOpened opened) {
+        suspended.complete(opened.batch());
     }
-});
+})) {
+    SuspensionBatch batch = suspended.join();
+    long revision = batch.revision();
+    for (SuspensionItem item : batch.items()) {
+        if (item.state() == ItemState.PENDING) {
+            var res = session.submitSuspension(
+                    run.runId(),
+                    batch.batchId(),
+                    new SuspensionSubmission(
+                            item.itemId(),
+                            revision,
+                            "approve-" + item.itemId(),
+                            "operator-alice",
+                            new ApprovalAnswer(true, "Approved by finance")));
+            revision = res.batch().revision();
+        }
+    }
+    var result = run.result().toCompletableFuture().join();
+}
 ```
 
-- `batch.approvals()` exposes redacted argument summaries only; never let clients replace frozen arguments.
-- Each request carries `expiresAt`, and submissions are protected by `expectedSessionVersion` CAS + lease claims.
-- Bump `ApprovalPolicy.policyRevision` whenever approval rules or parameter semantics change.
+## Built-in `ask_user` Tool
 
-[Runtime and dual loop](/en/core/runtime-and-loop) · [JDBC store](/en/integrations/jdbc-store)
+Enabled by default (`enableAskUserTool(true)`), `ask_user` lets the model request structured JSON Schema form input (bounded to max depth `4`, `32` fields, `16 KiB`). Submit answers via `new InputSubmission(JsonObject values)`. Tools marked `requiresApproval = true` can never be bypassed by `AskInput`, and `AgentTool.environmentFingerprint()` detects workspace/policy drift before resuming.

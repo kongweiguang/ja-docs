@@ -1,35 +1,31 @@
 <!-- @author kongweiguang -->
 
-# JDBC session store
+# JDBC AgentStore (`ja-agent-store-jdbc`)
 
-`ja-agent-store-jdbc:0.3.1` implements Ja's session and approval storage ports for PostgreSQL 16, MySQL 8.4, and H2. `JdbcSessionSchema.install(dataSource)` installs missing tables and indexes idempotently, then verifies the schema.
+`JdbcAgentStore` provides transactional multi-node persistence across **PostgreSQL 16**, **MySQL 8.4**, and **H2**.
 
-## Seven tables
+```java
+import io.github.kongweiguang.ja.agent.store.jdbc.JdbcAgentSchema;
+import io.github.kongweiguang.ja.agent.store.jdbc.JdbcAgentStore;
 
-| Table | Purpose |
-| --- | --- |
-| `ja_session` | Session header, version, and tip |
-| `ja_session_entry` | Append-only tree entries |
-| `ja_session_operation` | Idempotency operation key to run binding |
-| `ja_session_run` | Run state, owner/generation/lease, and result metadata |
-| `ja_approval_batch` | Frozen batch, continuation, policy revision, and claim lease |
-| `ja_approval_request` | Per-tool request, decision, operator, and expiry |
-| `ja_session_attachment` | Tenant-scoped attachment metadata and bytes |
+JdbcAgentSchema.install(dataSource); // Idempotent DDL + full schema & collation verification
+JdbcAgentStore store = new JdbcAgentStore(dataSource);
+```
 
-Primary and foreign keys include `(tenant_id, user_id)`, preventing identifier collisions across tenant partitions.
+## 10-Table Relational Schema
 
-## Dialect-specific large columns
+Every table starts its composite primary and foreign keys with `(tenant_id, user_id, session_id)` and uses `ON DELETE CASCADE`:
+1. `ja_session` — session metadata, CAS `version`, `tip_entry_id`, `active_run_id`
+2. `ja_entry` — append-only tree entries
+3. `ja_attachment` — tenant-scoped binary attachments (`BYTEA` / `LONGBLOB` / `BLOB`, `>= 10 MiB`)
+4. `ja_operation` — request idempotency bindings (`operation_key`)
+5. `ja_run` — run lifecycle, `ExecutionFence` (`owner_id`, `generation`, `lease_until_ms`), sub-run lineage
+6. `ja_checkpoint` — latest execution checkpoint per run
+7. `ja_tool_intent` — unified durable tool intent & outcome ledger
+8. `ja_suspension` — unified suspension batch header
+9. `ja_suspension_item` — suspension requests, answers, expiry & idempotency
+10. `ja_run_event` — milestone-only durable event journal (never stores token deltas)
 
-| Database | Binary attachment type | Large JSON type | Key setting |
-| --- | --- | --- | --- |
-| PostgreSQL | `BYTEA` | `TEXT` | Composite tenant/user keys |
-| MySQL 8.4 | `LONGBLOB` | `LONGTEXT` | `utf8mb4_0900_bin` with NO PAD semantics |
-| H2 | `BLOB` | `CLOB` | H2 PostgreSQL mode uses `BINARY LARGE OBJECT` |
+## MySQL 8.4 `utf8mb4_0900_bin` Requirement
 
-The verifier checks required columns, keys, foreign keys, indexes, and large-column capacity. Supply and tune the `DataSource` in the application; Ja does not create a production connection pool.
-
-::: warning Integration database
-The external JDBC integration test recreates all seven `ja_*` tables. Run it only on a disposable database with reset explicitly enabled.
-:::
-
-[Session tree and CAS](/en/core/runtime-and-loop) · [Production guide](/en/reference/production-guide)
+All MySQL identity columns enforce `COLLATION_NAME = 'utf8mb4_0900_bin'` and `PAD_ATTRIBUTE = 'NO PAD'` to prevent trailing-space tenant/key collisions. `JdbcAgentSchema.install()` and `verify()` fail fast if legacy `0.3.x` tables are detected.

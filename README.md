@@ -1,26 +1,17 @@
 <!-- @author kongweiguang -->
 
-# Ja 文档站点
+# Ja Docs (`v1.0.0`)
 
-Ja 0.3.1 的官方中英文文档，使用 VitePress 构建并部署到 GitHub Pages。
+Official VitePress documentation site for **[Ja](https://github.com/kongweiguang/Ja)** — a minimal, pure Java 21 backend AI Agent runtime framework.
 
-- 在线文档：<https://kongweiguang.github.io/ja-docs/>
-- 框架仓库：<https://github.com/kongweiguang/Ja>
+- Live site: <https://kongweiguang.github.io/ja-docs/>
+- Framework repo: <https://github.com/kongweiguang/Ja>
 
-## 本地开发
+## Local Development
 
-需要 Node.js 22+ 和 pnpm 10。
-
-```sh
+```bash
 pnpm install
 pnpm docs:dev
-```
-
-## 构建与预览
-
-```sh
 pnpm docs:build
 pnpm docs:preview
 ```
-
-静态文件输出到 `docs/.vitepress/dist`。推送到 `main` 后，GitHub Actions 会构建并部署 GitHub Pages。
