@@ -1,5 +1,3 @@
-<!-- @author kongweiguang -->
-
 ---
 layout: home
 hero:
@@ -39,6 +37,8 @@ features:
     title: Spring Boot 与生产集成
     details: Starter、JDBC、MCP、Skills、Micrometer 与可重连 SSE 均为独立可选模块。
 ---
+
+<!-- @author kongweiguang -->
 
 ## 从这里开始
 

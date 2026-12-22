@@ -1,5 +1,3 @@
-<!-- @author kongweiguang -->
-
 ---
 layout: home
 hero:
@@ -39,6 +37,8 @@ features:
     title: Production integrations
     details: Optional Spring Boot, JDBC, MCP, Skills, Micrometer, and reconnectable SSE modules.
 ---
+
+<!-- @author kongweiguang -->
 
 ## Start here
 
