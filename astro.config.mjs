@@ -3,7 +3,6 @@ import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import mermaid from 'astro-mermaid';
 import starlightThemeBlack from 'starlight-theme-black';
-import starlightLlmsTxt from 'starlight-llms-txt';
 
 const BASE_PATH = '/ja-docs';
 const INTERNAL_PREFIXES = [
@@ -12,9 +11,6 @@ const INTERNAL_PREFIXES = [
 	'/integrations/',
 	'/reference/',
 	'/en/',
-	'/llms.txt',
-	'/llms-full.txt',
-	'/llms-small.txt',
 ];
 
 /**
@@ -136,54 +132,6 @@ export default defineConfig({
 						showMarkdownActions: true,
 					},
 				}),
-				starlightLlmsTxt({
-					projectName: 'Ja 1.0',
-					description:
-						'Minimal, pure Java 21 backend AI Agent runtime framework (io.github.kongweiguang:ja-*, v1.0.0) with Pi dual-loop execution, durable tool ledgers, unified HITL suspension, multi-tenant JDBC, MCP, Skills, Workspace/Docker sandbox, and Spring Boot/Solon starters.',
-					details: [
-						'Key rules for AI coding agents generating Ja 1.0.0 code:',
-						'- Compile with Java 21 (--release 21) and -parameters.',
-						'- Build one shared AgentRuntime per application; open sessions per request via SessionKey(tenantId, userId, sessionId).',
-						'- Use .store(store) (NOT .sessionStore(store)), AgentRun<T> (NOT StructuredAgentRun<T>), and session.openSuspension / submitSuspension (NOT approval/resume).',
-						'- Split POST /runs (idempotent by operationKey; never switch key on C0409) from GET /runs/{runId}/events (dual-cursor Last-Event-ID, deliveryMode: REPLAY | LIVE).',
-						'- Install the modular skill via: npx skills add kongweiguang/Ja',
-					].join('\n'),
-					customSets: [
-						{
-							label: 'Guides & Starters',
-							description: 'Quickstart, Architecture, Spring Boot, Solon, Cookbook, AI Coding Skill',
-							paths: ['guide/**', 'en/guide/**'],
-						},
-						{
-							label: 'Core Runtime',
-							description:
-								'RunEngine, Models, Tools, Tree Sessions, Durability, HITL, Structured Output, Multimodal, Sub-runs',
-							paths: ['core/**', 'en/core/**'],
-						},
-						{
-							label: 'Extensions',
-							description: 'JDBC Store, MCP, Skills, JDBC Skills, Workspace, Docker Sandbox, Observability',
-							paths: ['integrations/**', 'en/integrations/**'],
-						},
-						{
-							label: 'Reference',
-							description: 'Error Codes, Testkit, Production Guide, Modules, Changelog',
-							paths: ['reference/**', 'en/reference/**'],
-						},
-					],
-					optionalLinks: [
-						{
-							label: 'GitHub Repository',
-							url: 'https://github.com/kongweiguang/Ja',
-							description: 'Ja 1.0.0 source code, SKILL.md, and modular skills/ja-agent/',
-						},
-						{
-							label: 'Maven Central',
-							url: 'https://central.sonatype.com/artifact/io.github.kongweiguang/ja-agent-core',
-							description: 'Published io.github.kongweiguang:ja-* artifacts',
-						},
-					],
-				}),
 			],
 			sidebar: [
 				{
@@ -200,7 +148,7 @@ export default defineConfig({
 							translations: { en: 'End-to-End Cookbook' },
 							badge: { text: 'New', variant: 'tip' },
 						},
-						{ slug: 'guide/ai-skill', label: 'AI 编程 Skill 与 llms.txt', translations: { en: 'AI Coding Skill & llms.txt' } },
+						{ slug: 'guide/ai-skill', label: 'AI 编程 Skill', translations: { en: 'AI Coding Skill' } },
 					],
 				},
 				{

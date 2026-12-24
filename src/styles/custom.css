@@ -1,12 +1,10 @@
 /* @author kongweiguang */
-/* Refinements layered on top of starlight-theme-black (OKLCH neutral shadcn/ui aesthetic). */
+/* Unlayered overrides so typography and wide-screen 3-column layout cleanly win over @layer starlight and @layer black. */
 
-@layer black {
-  :root:root {
-    --sl-font: var(--font-geist), "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
-    --sl-font-mono: var(--font-geist-mono), "JetBrains Mono", "Cascadia Code", Consolas, "Noto Sans Mono CJK SC", monospace;
-    --sl-content-width: 58rem;
-  }
+:root {
+  --sl-font: var(--font-geist), "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --sl-font-mono: var(--font-geist-mono), "JetBrains Mono", "Cascadia Code", Consolas, "Noto Sans Mono CJK SC", monospace;
+  --sl-content-width: 56rem;
 }
 
 /* Smooth scrolling and subtle CJK typography polish */
@@ -31,6 +29,64 @@ header.header starlight-lang-select select,
 header.header .right-group {
   white-space: nowrap;
   flex-shrink: 0;
+}
+
+/* Balanced wide-screen 3-column layout: center article comfortably and pin right TOC cleanly */
+@media (min-width: 72rem) {
+  [data-has-sidebar] .main-frame > .lg\:sl-flex {
+    display: flex;
+    width: 100%;
+  }
+
+  [data-has-sidebar][data-has-toc] .main-pane {
+    flex: 1 1 auto;
+    width: auto;
+    max-width: 58rem;
+    margin-inline: auto;
+    padding-inline: 2.5rem;
+    --sl-content-margin-inline: auto;
+  }
+
+  [data-has-sidebar]:not([data-has-toc]) .main-pane {
+    flex: 1 1 auto;
+    width: auto;
+    max-width: 64rem;
+    margin-inline: auto;
+    padding-inline: 2.5rem;
+    --sl-content-margin-inline: auto;
+  }
+
+  [data-has-sidebar] .main-pane .sl-container {
+    max-width: 100%;
+    margin-inline: auto;
+  }
+
+  .right-sidebar-container {
+    flex: 0 0 17rem;
+    width: 17rem;
+    margin-inline-start: 0;
+    padding-inline: 1rem 1.5rem;
+    order: 2;
+  }
+
+  .right-sidebar {
+    width: 15.5rem;
+    inset-inline-start: auto;
+    inset-inline-end: 0;
+    top: calc(var(--sl-nav-height) + 1rem);
+  }
+}
+
+/* Spacious centered layout for splash landing pages */
+[data-template='splash'] .main-pane {
+  width: 100%;
+  max-width: 72rem;
+  margin-inline: auto;
+}
+
+[data-template='splash'] .sl-container {
+  max-width: 100%;
+  margin-inline: auto;
 }
 
 /* Better readability for wide API / error-code tables (scroll horizontally instead of breaking tokens mid-word) */

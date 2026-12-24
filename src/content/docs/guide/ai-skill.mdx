@@ -1,13 +1,13 @@
 ---
-title: AI 编程 Skill 与 llms.txt
-description: 通过 npx skills add kongweiguang/Ja 一键安装 Ja 1.0 官方渐进式 Skill，并使用 llms.txt / llms-full.txt 让任何 AI 编程助手精准生成 Ja 代码。
+title: AI 编程 Skill
+description: 通过 npx skills add kongweiguang/Ja 一键安装 Ja 1.0 官方渐进式 Skill，让 AI 编程助手精准生成 Ja 代码。
 ---
 
 {/* @author kongweiguang */}
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-如果你正在使用 **Claude Code**、**Cursor**、**Codex**、**Antigravity**、**Windsurf** 或 **Cline** 等 AI 编程助手开发基于 Ja 1.0 的 Java 后端应用，强烈建议安装官方 **`ja-agent` Skill** 或直接将本站的 **`llms.txt`** 喂给你的 Agent。
+如果你正在使用 **Claude Code**、**Cursor**、**Codex**、**Antigravity**、**Windsurf** 或 **Cline** 等 AI 编程助手开发基于 Ja 1.0 的 Java 后端应用，直接安装官方 **`ja-agent` Skill** 即可。
 
 ## 1. 一键安装官方 Skill（推荐）
 
@@ -59,21 +59,7 @@ skills/ja-agent/
     └── error-codes.md               # 全部 28 个 JaErrorCode (A0100..C0409) 速查与恢复策略
 ```
 
-## 2. AI-Native 文档：`llms.txt` 与快捷按钮
-
-本站构建时通过 `starlight-llms-txt` 自动生成标准 LLM 上下文文件，与人类阅读的文档**同源同步**：
-
-| 文件 | 适用场景 | 地址 |
-| --- | --- | --- |
-| **`llms.txt`** | 轻量索引入口（推荐直接贴进 Cursor Docs / Claude / ChatGPT 上下文） | [`https://kongweiguang.github.io/ja-docs/llms.txt`](/llms.txt) |
-| **`llms-small.txt`** | 精简版全文（去掉冗余提示与细节，最省 Token） | [`https://kongweiguang.github.io/ja-docs/llms-small.txt`](/llms-small.txt) |
-| **`llms-full.txt`** | 完整版全站文档（适合超大上下文窗口一次性投喂） | [`https://kongweiguang.github.io/ja-docs/llms-full.txt`](/llms-full.txt) |
-
-:::tip[每页内置 AI 操作按钮]
-在本站任意文档标题右侧，都可以一键点击 **Copy Markdown**（复制纯净 Markdown）或 **Open in ChatGPT / Claude**，直接基于当前页面向 AI 提问或生成代码。
-:::
-
-## 3. 高频 API 防幻觉速查（Ja 1.0.0）
+## 2. 高频 API 防幻觉速查（Ja 1.0.0）
 
 | 常见错误 / 旧版 `0.3.x` 写法 | Ja 1.0.0 正确写法 |
 | --- | --- |
