@@ -94,7 +94,7 @@ export default defineConfig({
 				en: { label: 'English', lang: 'en' },
 			},
 			social: [
-				{ icon: 'github', label: 'GitHub', href: 'https://github.com/open-ja/Ja' },
+				{ icon: 'github', label: 'GitHub', href: 'https://github.com/open-ja/ja' },
 			],
 			editLink: {
 				baseUrl: 'https://github.com/open-ja/ja-docs/edit/main/',
