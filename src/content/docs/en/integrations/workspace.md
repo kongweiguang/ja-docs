@@ -13,7 +13,7 @@ description: Pure-JDK minimal 3+1 Workspace SPI, SANDBOXED/ROOTED local director
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-workspace</artifactId>
-  <version>0.3.3</version>
+  <version>0.3.4</version>
 </dependency>
 ```
 

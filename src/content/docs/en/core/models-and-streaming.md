@@ -80,7 +80,7 @@ HTTP 401/403 response bodies are discarded directly by the transport layer, and 
 
 ## 3. Retry Decisions (`RetryDecision`) & Failover Routing
 
-Ja 0.3.3 ships an enhanced **`RetryPolicy.evaluate(RetryContext) -> RetryDecision`** SPI that honors server `Retry-After` headers, caps `maxRetryAfterWait`, supports injectable jitter, and stays strictly inside the remaining `deadline`:
+Ja 0.3.4 ships an enhanced **`RetryPolicy.evaluate(RetryContext) -> RetryDecision`** SPI that honors server `Retry-After` headers, caps `maxRetryAfterWait`, supports injectable jitter, and stays strictly inside the remaining `deadline`:
 
 ```java
 import io.github.kongweiguang.ja.ai.spi.RetryPolicy;

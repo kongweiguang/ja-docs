@@ -1,6 +1,6 @@
 ---
 title: Architecture & Philosophy
-description: Understand Ja 0.3.3's minimal microkernel philosophy, core object lifecycle, 14-project module layout, and 8 runtime invariants.
+description: Understand Ja 0.3.4's minimal microkernel philosophy, core object lifecycle, 14-project module layout, and 8 runtime invariants.
 ---
 
 <!-- @author kongweiguang -->
@@ -16,7 +16,7 @@ Unlike heavy all-in-one platforms, Ja follows **Pi's minimal runtime philosophy*
 | Calling vendor LLM SDKs directly | Fast to start, direct control | Lacks tree sessions, tool batching, approval suspend/resume, crash recovery, budget/loop guards, and unified streaming backpressure |
 | Python / Node Agent frameworks | Broad community examples | Requires running a separate service alongside Java backends with extra deployment, monitoring, and auth sync overhead |
 | Heavy all-in-one AI platforms | Bundled UI / gateway / vector DB | Tightly couples web frameworks, databases, and vendor SDKs—hard to embed in existing multi-tenant microservices |
-| **Ja 0.3.3** | **Pure Java 21 embedded runtime, zero vendor SDK lock-in, transactional persistence, unified HITL suspension, crash recovery, native multi-tenancy** | Focuses on the backend core runtime and standard extensions; no bundled chat UI or vendor ecosystem lock-in |
+| **Ja 0.3.4** | **Pure Java 21 embedded runtime, zero vendor SDK lock-in, transactional persistence, unified HITL suspension, crash recovery, native multi-tenancy** | Focuses on the backend core runtime and standard extensions; no bundled chat UI or vendor ecosystem lock-in |
 
 ## Ideal Use Cases
 
@@ -50,7 +50,7 @@ The root Maven Reactor contains **14 projects** (`ja-parent` + `ja-bom` + **12 l
 
 ```mermaid
 flowchart TB
-    subgraph Reactor["Ja 0.3.3 Maven Reactor (14 projects / 12 library modules)"]
+    subgraph Reactor["Ja 0.3.4 Maven Reactor (14 projects / 12 library modules)"]
         direction TB
         Starters["starters/<br/>ja-agent-spring-boot-starter · ja-agent-solon-starter"]
         CoreMod["Core<br/>ja-agent-core · ja-ai"]
@@ -64,7 +64,7 @@ flowchart TB
 
 ### Capability-First Packages (1:1 with ArtifactId)
 
-Ja 0.3.3 preserves DDD dependency inversion, aggregate invariants, and port isolation while dropping mechanical `domain / application / infrastructure` outer shells from public APIs. Each module's root package matches its ArtifactId 1:1:
+Ja 0.3.4 preserves DDD dependency inversion, aggregate invariants, and port isolation while dropping mechanical `domain / application / infrastructure` outer shells from public APIs. Each module's root package matches its ArtifactId 1:1:
 
 | Module | Root Package | Core Responsibility |
 | --- | --- | --- |

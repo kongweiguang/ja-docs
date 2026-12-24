@@ -273,7 +273,7 @@ var flatSearchTool = Tools.define(
 3. **Custom `AgentTool` SPI**: implement `AgentTool` directly to customize `origin()` or include external environment/policy digests in `environmentFingerprint()` (prevents approval drift across policy changes).
 
 :::tip[Never guess tool source from name prefixes: use sealed `ToolOrigin`]
-Every Ja 0.3.3 tool exposes a strongly typed sealed **`ToolOrigin`** via `AgentTool.origin()`:
+Every Ja 0.3.4 tool exposes a strongly typed sealed **`ToolOrigin`** via `AgentTool.origin()`:
 - `ToolOrigin.Local`: host JVM `@JaTool` or `Tools.define` tool;
 - `ToolOrigin.Extension`: tool registered by an `AgentExtension` (e.g. Skills, Workspace);
 - `ToolOrigin.Mcp`: remote MCP tool bridged by `McpExtension`.

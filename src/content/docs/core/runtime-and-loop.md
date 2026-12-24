@@ -1,6 +1,6 @@
 ---
 title: 运行时、双层循环与事件体系
-description: 深入理解 Ja 0.3.3 的 6 阶段 RunEngine、双队列机制、两阶段优雅 drain()、CostPolicy、PendingQueuePolicy 与 27 种事件协议。
+description: 深入理解 Ja 0.3.4 的 6 阶段 RunEngine、双队列机制、两阶段优雅 drain()、CostPolicy、PendingQueuePolicy 与 27 种事件协议。
 ---
 
 <!-- @author kongweiguang -->
@@ -35,7 +35,7 @@ flowchart TB
 
 ### `RuntimeState` 与两阶段优雅排空（`drain`）
 
-Ja 0.3.3 明确建模运行时生命周期状态机 **`RuntimeState`**：`RUNNING` → `DRAINING` → `CLOSING` → `CLOSED`。在 Kubernetes 滚动发版时，先调用 `runtime.drain(Duration)` 停止受理新运行并等待活跃执行段收敛，再执行 `close()`：
+Ja 0.3.4 明确建模运行时生命周期状态机 **`RuntimeState`**：`RUNNING` → `DRAINING` → `CLOSING` → `CLOSED`。在 Kubernetes 滚动发版时，先调用 `runtime.drain(Duration)` 停止受理新运行并等待活跃执行段收敛，再执行 `close()`：
 
 ```java
 import io.github.kongweiguang.ja.agent.run.DrainResult;
@@ -48,7 +48,7 @@ runtime.close();
 
 ## 2. Pi 双层循环与 6 阶段 `RunEngine`
 
-无论是一次新请求、HITL 审批恢复、子任务唤醒还是节点崩溃后的自动恢复，Ja 0.3.3 中的一切推进都收敛到同一个确定性状态机 **`RunEngine.advance(...)`**。
+无论是一次新请求、HITL 审批恢复、子任务唤醒还是节点崩溃后的自动恢复，Ja 0.3.4 中的一切推进都收敛到同一个确定性状态机 **`RunEngine.advance(...)`**。
 
 ```mermaid
 flowchart TD
@@ -142,6 +142,15 @@ PendingQueuePolicy queuePolicy = PendingQueuePolicy.defaults(); // 64 items, 2 M
 | **死循环防护** | `LoopGuardPolicy` | 滑动窗口 `8`，重复 `3` 次或连续失败 `3` 次时先 `WarnAndSelfCorrect`，仍无改善则 `Terminate`（默认豁免 `ask_user` / `wait_subtasks`） |
 | **并发准入控制** | `ExecutionAdmissionPolicy` | 全局最大并发运行 `64`、单租户 `16`、单运行并行工具 `4`、全局并行工具 `32`、许可获取超时 `10s`（支持 `tryAcquireRun(String)` 与引用计数清理） |
 | **待处理队列上限** | `PendingQueuePolicy` | 默认 `64` 条消息 / `2 MiB` |
+
+### 动态版本化 `RunProfile`、`AccessScope` 与 `ProfileCeiling`
+
+Ja 0.3.4 将应用级共享基础设施（`AgentRuntime`）与动态不可变 Agent 定义（`RunProfile`）彻底解耦，支持纯动态模式（仅配置 `profileResolver(...)` 即可构建 `AgentRuntime`，无需静态默认模型或 Profile）：
+
+- **`RunProfileResolver` & `InMemoryRunProfileRegistry`**：统一按 `(SessionKey, profileId)` 解析活跃定义，并按 `(version, expectedFingerprint)` 解析历史版本供恢复使用；`InMemoryRunProfileRegistry` 使用原子不可变快照、同版本不可变校验及租户 tombstone（防撤权后回退到全局 Profile）。
+- **三态 `AccessScope`**：显式区分 `ALL` / `NONE` / `ONLY(ids)`（`only(Set.of())` 归一化为 `NONE`），彻底杜绝“撤销最后一个工具反而变成全放行”。
+- **`ProfileCeiling` & 声明式 `ApprovalConstraints`**：Runtime 级全局上限可限制模型策略、工具/MCP `AccessScope`、预算、`maxTurns` 与审批约束；`ApprovalPolicy.tighten(ApprovalConstraints)` 只紧不松（必审工具取并集、超时取 `min`、强制保留 Runtime 的 `ApprovalArgumentProjector` 脱敏底线，并生成规范 SHA-256 `policyRevision`）。
+- **作用域诊断**：静态 `validate()` / `describe()` 之外新增 `runtime.validateProfile(sessionKey, profileId)` 与 `runtime.describeProfile(sessionKey, profileId)`。
 
 ## 5. `AgentRuntime.Builder` 常用配置速查
 

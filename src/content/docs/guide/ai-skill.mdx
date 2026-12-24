@@ -1,17 +1,17 @@
 ---
 title: AI 编程 Skill
-description: 通过 npx skills add open-ja/ja 一键安装 Ja 0.3.3 官方渐进式 Skill，让 AI 编程助手精准生成 Ja 代码。
+description: 通过 npx skills add open-ja/ja 一键安装 Ja 0.3.4 官方渐进式 Skill，让 AI 编程助手精准生成 Ja 代码。
 ---
 
 {/* @author kongweiguang */}
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-如果你正在使用 **Claude Code**、**Cursor**、**Codex**、**Antigravity**、**Windsurf** 或 **Cline** 等 AI 编程助手开发基于 Ja 0.3.3 的 Java 后端应用，直接安装官方 **`ja-agent` Skill** 即可。
+如果你正在使用 **Claude Code**、**Cursor**、**Codex**、**Antigravity**、**Windsurf** 或 **Cline** 等 AI 编程助手开发基于 Ja 0.3.4 的 Java 后端应用，直接安装官方 **`ja-agent` Skill** 即可。
 
 ## 1. 一键安装官方 Skill（推荐）
 
-Ja 0.3.3 提供符合 [Agent Skills](https://agentskills.io/) 规范的**多文件渐进披露**目录（`skills/ja-agent/`）：启动时只占极少上下文，按需加载 `references/` 中的专题配方，不会撑爆 AI 上下文窗口！
+Ja 0.3.4 提供符合 [Agent Skills](https://agentskills.io/) 规范的**多文件渐进披露**目录（`skills/ja-agent/`）：启动时只占极少上下文，按需加载 `references/` 中的专题配方，不会撑爆 AI 上下文窗口！
 
 <Tabs>
   <TabItem label="npx skills add (推荐)">
@@ -59,9 +59,9 @@ skills/ja-agent/
     └── error-codes.md               # 全部 28 个 JaErrorCode (A0100..C0409) 速查与恢复策略
 ```
 
-## 2. 高频 API 防幻觉速查（Ja 0.3.3）
+## 2. 高频 API 防幻觉速查（Ja 0.3.4）
 
-| 常见错误 / 旧版 `0.3.0–0.3.2` 写法 | Ja 0.3.3 正确写法 |
+| 常见错误 / 旧版 `0.3.0–0.3.2` 写法 | Ja 0.3.4 正确写法 |
 | --- | --- |
 | `Ja.agent().sessionStore(store)` | **`Ja.agent().store(store)`** |
 | `session.prompt(text, operationKey)` | **`session.start(RunRequest.builder().text(text).operationKey(opKey).build())`** |

@@ -5,7 +5,7 @@ description: 使用 Streamable HTTP 与 stdio MCP 客户端接入外部工具，
 
 <!-- @author kongweiguang -->
 
-`ja-agent-mcp` 为 Ja 提供了轻量、生产级的 **Streamable HTTP MCP 客户端**（协议版本 `2025-03-26`）、**`McpExtension` 运行时扩展**以及底层的 **`StdioMcpTransport` SPI**。
+`ja-agent-mcp` 为 Ja 提供了轻量、生产级的 **Streamable HTTP MCP 客户端**（协议版本 `2025-03-26`）、**`StdioMcpClient` 本地子进程客户端**以及 **`McpExtension` 运行时扩展**，HTTP 与 stdio 共用同一套 `McpProtocolOperations` 组合实现。
 
 ## 1. 引入依赖与快速接入
 
@@ -13,7 +13,7 @@ description: 使用 Streamable HTTP 与 stdio MCP 客户端接入外部工具，
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-mcp</artifactId>
-  <version>0.3.3</version>
+  <version>0.3.4</version>
 </dependency>
 ```
 
@@ -57,4 +57,23 @@ try (AgentRuntime runtime = Ja.agent()
 | `toolPrefix` | `null` | 非空则 `<prefix>_<tool>`，否则 `mcp_<id>_<tool>` |
 | `includeUserInSessionScope` | `false` | 是否将 `userId` 纳入远端会话分桶 |
 
-`StdioMcpTransport` 提供无 Shell 注入风险的本地子进程 JSON-RPC 2.0 传输，具备**写入超时与取消控制**、**单帧字节上限**以及有界脱敏 `stderrDiagnostics()` 环形缓冲。
+`StdioMcpTransport` 提供无 Shell 注入风险的本地子进程 JSON-RPC 2.0 传输，具备**写入超时与取消控制**、**单帧字节上限**、有界脱敏 `stderrDiagnostics()` 环形缓冲以及 **`environmentFingerprint()`**（按长度前缀 SHA-256 覆盖传输类型、argv、规范化工作目录、环境变量键与值摘要及可选 `environmentRevision`，不含 PID/代际/超时）。
+
+## 4. `StdioMcpClient` 与 `McpExtension.stdio(...)`
+
+```java
+import io.github.kongweiguang.ja.agent.mcp.McpExtension;
+import io.github.kongweiguang.ja.agent.mcp.McpServerConfig;
+import java.util.List;
+
+McpServerConfig stdioCfg = McpServerConfig.stdio("filesystem"); // 生成安全不透明 stdio:<id> URI
+try (McpExtension stdioMcp = McpExtension.stdio(
+        stdioCfg, List.of("npx", "-y", "@modelcontextprotocol/server-filesystem", "/workspace"))) {
+    // OWNED 生命周期：关闭 McpExtension 时自动销毁子进程
+}
+```
+
+- **代际绑定单次握手（`StdioSession`）**：仅 `acquireSession()` 允许拉起子进程；同代并发首次调用只发送一次 `initialize` + `notifications/initialized`，单个等待者取消不影响其他调用者；进程崩溃后下次操作在新代际自动重握手，分页严格绑定单代际。
+- **重启后 Schema 漂移保护**：`StdioMcpClient` 记录工具描述与 schema 摘要；子进程重启后若工具消失或定义漂移，在写入 `tools/call` 前直接返回 `NOT_SENT` 并异步触发 `tools/list_changed`。
+- **统一 JSON-RPC 错误分类**：预执行协议拒绝码（`-32700`、`-32600`、`-32601`、`-32602`）映射为 `definitiveRejection = true`；服务端内部/未知错误码（`-32603`、`-32000..-32099`）映射为 `OUTCOME_UNKNOWN`。
+- **HTTP/stdio 边界校验**：`StreamableHttpMcpClient`、`McpEndpointPolicy` 与默认 HTTP `McpExtension` 构造函数会显式拒绝 `stdio:` URI。

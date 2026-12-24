@@ -1,13 +1,13 @@
 ---
 title: 快速开始
-description: 5 分钟从零引入 Ja 0.3.3，理解 -parameters 编译参数、避开新手常见坑，并跑通 Mock、真实大模型、@JaTool、流式事件与幂等持久化会话。
+description: 5 分钟从零引入 Ja 0.3.4，理解 -parameters 编译参数、避开新手常见坑，并跑通 Mock、真实大模型、@JaTool、流式事件与幂等持久化会话。
 ---
 
 {/* @author kongweiguang */}
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-本页带你从零引入 Ja 0.3.3，在 5 分钟内跑通：
+本页带你从零引入 Ja 0.3.4，在 5 分钟内跑通：
 1. 正确配置 JDK 21 与 **`-parameters`** 编译参数（新手最容易漏掉的一步）；
 2. 零凭据 Mock 最小运行；
 3. 接入真实大模型（4 种原生线协议：OpenAI Chat Completions / OpenAI Responses / Anthropic Messages / Google Gemini）；
@@ -96,7 +96,7 @@ Settings -> Build, Execution, Deployment -> Compiler -> Java Compiler
     <dependency>
       <groupId>io.github.kongweiguang</groupId>
       <artifactId>ja-bom</artifactId>
-      <version>0.3.3</version>
+      <version>0.3.4</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -122,7 +122,7 @@ Settings -> Build, Execution, Deployment -> Compiler -> Java Compiler
   <TabItem label="Gradle (Kotlin DSL)">
 ```kotlin
 dependencies {
-    implementation(platform("io.github.kongweiguang:ja-bom:0.3.3"))
+    implementation(platform("io.github.kongweiguang:ja-bom:0.3.4"))
     implementation("io.github.kongweiguang:ja-agent-core")
     implementation("ch.qos.logback:logback-classic:1.5.18")
 }
@@ -131,7 +131,7 @@ dependencies {
   <TabItem label="Gradle (Groovy DSL)">
 ```groovy
 dependencies {
-    implementation platform('io.github.kongweiguang:ja-bom:0.3.3')
+    implementation platform('io.github.kongweiguang:ja-bom:0.3.4')
     implementation 'io.github.kongweiguang:ja-agent-core'
     implementation 'ch.qos.logback:logback-classic:1.5.18'
 }
@@ -359,7 +359,7 @@ public class StreamingOrderAgent {
 | 写对象参数工具（`Record` vs POJO）、返回值、守卫与中间件 | [工具、中间件与安全守卫](/core/tools-and-guardrails) |
 | 接入 Spring Boot / Solon 自动装配与前端可重连 SSE | [Spring Boot 集成](/guide/spring-boot) · [Solon 集成](/guide/solon) |
 | 直接抄作业：退款审批、多租户 SaaS、前端 SSE 重连 | [端到端实战 Cookbook](/guide/cookbook) |
-| 让 AI 编程助手准确生成 Ja 0.3.3 代码 | [AI 编程 Skill](/guide/ai-skill) |
+| 让 AI 编程助手准确生成 Ja 0.3.4 代码 | [AI 编程 Skill](/guide/ai-skill) |
 | 高危工具先人工审批，或让 Agent 主动向用户发起表单提问 | [HITL 审批与交互提问](/core/hitl-approval) |
 | 把推理输出直接解码为强类型 Java Record | [强类型结构化输出](/core/structured-output) |
 | 编写 `SKILL.md` 与多租户数据库技能库 | [Skills 与 JDBC 技能库](/integrations/skills) |

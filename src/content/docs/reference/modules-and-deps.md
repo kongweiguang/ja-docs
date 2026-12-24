@@ -1,11 +1,11 @@
 ---
 title: 模块矩阵与依赖基线
-description: Ja 0.3.3 全部 14 个 Reactor 工程（12 个库模块）的 ArtifactId、根包名、托管依赖版本、Jackson 2 选型说明与 Maven Enforcer 边界规则。
+description: Ja 0.3.4 全部 14 个 Reactor 工程（12 个库模块）的 ArtifactId、根包名、托管依赖版本、Jackson 2 选型说明与 Maven Enforcer 边界规则。
 ---
 
 <!-- @author kongweiguang -->
 
-Ja 0.3.3 的根 Maven Reactor 包含 **14 个工程**（`ja-parent` + `ja-bom` + **12 个库模块**），统一使用 `io.github.kongweiguang` GroupId 发布。
+Ja 0.3.4 的根 Maven Reactor 包含 **14 个工程**（`ja-parent` + `ja-bom` + **12 个库模块**），统一使用 `io.github.kongweiguang` GroupId 发布。
 
 ## 1. 导入 `ja-bom`
 
@@ -17,7 +17,7 @@ Ja 0.3.3 的根 Maven Reactor 包含 **14 个工程**（`ja-parent` + `ja-bom` +
     <dependency>
       <groupId>io.github.kongweiguang</groupId>
       <artifactId>ja-bom</artifactId>
-      <version>0.3.3</version>
+      <version>0.3.4</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>

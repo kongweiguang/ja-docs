@@ -5,7 +5,7 @@ description: Complete matrix of all 14 Maven reactor projects (12 library module
 
 <!-- @author kongweiguang -->
 
-The root Maven Reactor of Ja 0.3.3 contains **14 projects** (`ja-parent` + `ja-bom` + **12 library modules**), all published under groupId `io.github.kongweiguang`.
+The root Maven Reactor of Ja 0.3.4 contains **14 projects** (`ja-parent` + `ja-bom` + **12 library modules**), all published under groupId `io.github.kongweiguang`.
 
 ## 1. Import `ja-bom`
 
@@ -17,7 +17,7 @@ The root Maven Reactor of Ja 0.3.3 contains **14 projects** (`ja-parent` + `ja-b
     <dependency>
       <groupId>io.github.kongweiguang</groupId>
       <artifactId>ja-bom</artifactId>
-      <version>0.3.3</version>
+      <version>0.3.4</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>

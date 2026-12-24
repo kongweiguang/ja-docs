@@ -1,13 +1,13 @@
 ---
 title: Quickstart
-description: Start from zero with Ja 0.3.3 in 5 minutes — understand -parameters, avoid the top 6 beginner pitfalls, and run Mock, real LLMs, @JaTool, streaming events, and idempotent persistence.
+description: Start from zero with Ja 0.3.4 in 5 minutes — understand -parameters, avoid the top 6 beginner pitfalls, and run Mock, real LLMs, @JaTool, streaming events, and idempotent persistence.
 ---
 
 {/* @author kongweiguang */}
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-This guide takes you from zero to a working Ja 0.3.3 agent in 5 minutes:
+This guide takes you from zero to a working Ja 0.3.4 agent in 5 minutes:
 1. Configure JDK 21 and the **`-parameters`** compiler flag (the #1 step beginners miss);
 2. Run a zero-credential Mock agent;
 3. Connect real LLMs (4 native wire protocols: OpenAI Chat Completions / OpenAI Responses / Anthropic Messages / Google Gemini);
@@ -96,7 +96,7 @@ Import `ja-bom` first to align all Ja module versions, then add core or extensio
     <dependency>
       <groupId>io.github.kongweiguang</groupId>
       <artifactId>ja-bom</artifactId>
-      <version>0.3.3</version>
+      <version>0.3.4</version>
       <type>pom</type>
       <scope>import</scope>
     </dependency>
@@ -122,7 +122,7 @@ Import `ja-bom` first to align all Ja module versions, then add core or extensio
   <TabItem label="Gradle (Kotlin DSL)">
 ```kotlin
 dependencies {
-    implementation(platform("io.github.kongweiguang:ja-bom:0.3.3"))
+    implementation(platform("io.github.kongweiguang:ja-bom:0.3.4"))
     implementation("io.github.kongweiguang:ja-agent-core")
     implementation("ch.qos.logback:logback-classic:1.5.18")
 }
@@ -131,7 +131,7 @@ dependencies {
   <TabItem label="Gradle (Groovy DSL)">
 ```groovy
 dependencies {
-    implementation platform('io.github.kongweiguang:ja-bom:0.3.3')
+    implementation platform('io.github.kongweiguang:ja-bom:0.3.4')
     implementation 'io.github.kongweiguang:ja-agent-core'
     implementation 'ch.qos.logback:logback-classic:1.5.18'
 }
@@ -359,7 +359,7 @@ After running the minimal example, layer capabilities incrementally without rewr
 | Object tool parameters (`Record` vs POJO), return types, guardrails & middleware | [Tools & Guardrails](/en/core/tools-and-guardrails) |
 | Spring Boot / Solon auto-config and reconnectable SSE | [Spring Boot](/en/guide/spring-boot) · [Solon](/en/guide/solon) |
 | Copy-ready refund approvals, multi-tenant SaaS & frontend SSE | [End-to-End Cookbook](/en/guide/cookbook) |
-| Teach AI coding assistants accurate Ja 0.3.3 APIs | [AI Coding Skill](/en/guide/ai-skill) |
+| Teach AI coding assistants accurate Ja 0.3.4 APIs | [AI Coding Skill](/en/guide/ai-skill) |
 | Human approval suspend/resume & `ask_user` forms | [HITL Suspension & Ask User](/en/core/hitl-approval) |
 | Decode LLM output into typed Java Records | [Structured Output](/en/core/structured-output) |
 | Author `SKILL.md` and multi-tenant JDBC skills | [Skills & JDBC Skills](/en/integrations/skills) |

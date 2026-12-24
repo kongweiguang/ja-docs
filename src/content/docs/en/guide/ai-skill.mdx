@@ -1,17 +1,17 @@
 ---
 title: AI Coding Skill
-description: Install the official progressive-disclosure Ja 0.3.3 skill via npx skills add open-ja/ja so AI coding assistants generate accurate Ja code.
+description: Install the official progressive-disclosure Ja 0.3.4 skill via npx skills add open-ja/ja so AI coding assistants generate accurate Ja code.
 ---
 
 {/* @author kongweiguang */}
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-If you build Java backend applications on Ja 0.3.3 with **Claude Code**, **Cursor**, **Codex**, **Antigravity**, **Windsurf**, or **Cline**, install the official **`ja-agent` Skill**.
+If you build Java backend applications on Ja 0.3.4 with **Claude Code**, **Cursor**, **Codex**, **Antigravity**, **Windsurf**, or **Cline**, install the official **`ja-agent` Skill**.
 
 ## 1. One-Command Install (Recommended)
 
-Ja 0.3.3 ships a [Agent Skills](https://agentskills.io/)-compliant **multi-file progressive-disclosure** package (`skills/ja-agent/`): it uses minimal context at startup and loads focused `references/` guides only on demand.
+Ja 0.3.4 ships a [Agent Skills](https://agentskills.io/)-compliant **multi-file progressive-disclosure** package (`skills/ja-agent/`): it uses minimal context at startup and loads focused `references/` guides only on demand.
 
 <Tabs>
   <TabItem label="npx skills add (Recommended)">
@@ -59,9 +59,9 @@ skills/ja-agent/
     └── error-codes.md               # Complete 28 JaErrorCode entries (A0100..C0409) & recovery actions
 ```
 
-## 2. High-Frequency API Anti-Hallucination Checklist (Ja 0.3.3)
+## 2. High-Frequency API Anti-Hallucination Checklist (Ja 0.3.4)
 
-| Common Mistake / Legacy `0.3.0–0.3.2` API | Correct Ja 0.3.3 API |
+| Common Mistake / Legacy `0.3.0–0.3.2` API | Correct Ja 0.3.4 API |
 | --- | --- |
 | `Ja.agent().sessionStore(store)` | **`Ja.agent().store(store)`** |
 | `session.prompt(text, operationKey)` | **`session.start(RunRequest.builder().text(text).operationKey(opKey).build())`** |

@@ -81,7 +81,7 @@ export default defineConfig({
 				'zh-CN': 'Ja 文档',
 				en: 'Ja Docs',
 			},
-			description: 'Ja 0.3.3 — 极简纯 Java 21 后端 AI Agent 运行时框架官方文档',
+			description: 'Ja 0.3.4 — 极简纯 Java 21 后端 AI Agent 运行时框架官方文档',
 			logo: {
 				src: './src/assets/ja-icon.png',
 				alt: 'Ja',
@@ -193,7 +193,7 @@ export default defineConfig({
 						{ slug: 'reference/testing-and-testkit', label: '确定性测试与 Testkit', translations: { en: 'Testkit & StoreContract' } },
 						{ slug: 'reference/production-guide', label: '上生产架构与检查清单', translations: { en: 'Production Guide' } },
 						{ slug: 'reference/modules-and-deps', label: '模块矩阵与依赖基线', translations: { en: 'Modules & Dependencies' } },
-						{ slug: 'reference/changelog', label: '变更日志与 v0.3.3 升级', translations: { en: 'Changelog & Migration' } },
+						{ slug: 'reference/changelog', label: '变更日志与 v0.3.4 升级', translations: { en: 'Changelog & Migration' } },
 					],
 				},
 			],

@@ -1,9 +1,21 @@
 ---
-title: Changelog & v0.3.3 Migration
-description: Full Ja 0.3.3 production-hardening changelog (lifecycle drain, durable cancel, ModelEventSink, security hardening, release verification) and 0.3.0–0.3.2 migration table.
+title: Changelog & v0.3.4 Migration
+description: Ja 0.3.4 changelog (StdioMcpClient closure, shared AgentRuntime with dynamic versioned RunProfile, 3-state AccessScope) and prior upgrade guides.
 ---
 
 <!-- @author kongweiguang -->
+
+## [0.3.4] — 2026-12-24 (StdioMcpClient Closure & Dynamic Versioned RunProfile)
+
+### Added
+- **Complete stdio MCP client & shared protocol layer (`ja-agent-mcp`)**: Added **`StdioMcpClient`** (`McpClient`, `McpResourceClient`, `McpPromptClient`), **`McpServerConfig.stdio(...)`** (percent-encoded opaque `stdio:<id>` URIs), **`McpExtension.stdio(...)`** (`ResourceOwnership.OWNED`), `McpClient.environmentFingerprint()`, `StdioMcpTransport.environmentFingerprint()`, composition helpers `McpProtocolOperations` / `McpExchange`, and generation-bound `StdioSession` (single-flight per-generation handshakes and restart tool-schema drift checks).
+- **Dynamic versioned `RunProfile` on shared `AgentRuntime` (`ja-agent-core`)**: Added **`RunProfileResolver`** SPI, **`InMemoryRunProfileRegistry`** (atomic immutable snapshots, per-version immutability, historical recovery retention, and tenant revocation tombstones), **`ProfileCeiling`**, three-state **`AccessScope`** (`ALL` / `NONE` / `ONLY`), declarative **`ApprovalConstraints`** with **`ApprovalPolicy.tighten(...)`**, pure-dynamic `AgentRuntime` mode, and scoped `validateProfile(SessionKey, String)` / `describeProfile(SessionKey, String)`.
+
+### Changed & Fixed
+- Extended `RunProfile`, `RunProfileSnapshot`, `RunFingerprints`, and `StoreRecordCodec` (**zero JDBC DDL changes**, backward-compatible v2/v3 JSON decoding and fingerprint checks) with `version`, `toolScope`, `mcpServerScope`, `contextPolicy`, `approvalConstraints`, `maxTurns`, and `fingerprintVersion`.
+- `RecoveryValidator` separates pinned historical definition checks from active authorization/ceilings (fail-closed on revocation/deletion; non-terminal `PROFILE_RESOLVER_UNAVAILABLE` on transient errors); `DefaultSubRunExecutor` resolves child profiles with `SessionKey`, preserves real versions, and inherits/tightens parent constraints.
+- Unified JSON-RPC envelope validation and canonical ID matching across HTTP and stdio transports (preventing padded ids like `"01"` from colliding with `1`), classifying pre-execution protocol errors (`-32700`, `-32600`, `-32601`, `-32602`) as definitive rejections and server/internal errors (`-32603`, `-32000..-32099`) as `OUTCOME_UNKNOWN`.
+- Eliminated empty-set allowlist privilege escalation via three-state `AccessScope`, removed silent `resolveProfileOrDefault` recovery fallbacks in `AgentSession`, enforced the runtime `ApprovalArgumentProjector` redaction floor in `ToolBatchPreflight`, propagated per-run `effectiveApprovalPolicy` / `effectiveContextPolicy` / `effectiveMaxTurns` across `RequestPlanner` / `RunEngine` / `ToolBatchPreflight` / `ToolBatchExecutor` / durable abort, and decoupled caller-request fingerprints so `operationKey` retries survive profile hot-updates.
 
 ## [0.3.3] — 2026-12-24 (Unified Architecture & Production-Hardened Release)
 

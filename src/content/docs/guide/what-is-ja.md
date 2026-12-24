@@ -1,6 +1,6 @@
 ---
 title: 架构总览与设计理念
-description: 理解 Ja 0.3.3 的极简微内核哲学、核心对象生命周期、14 工程模块版图与 8 条运行时不变量。
+description: 理解 Ja 0.3.4 的极简微内核哲学、核心对象生命周期、14 工程模块版图与 8 条运行时不变量。
 ---
 
 <!-- @author kongweiguang -->
@@ -16,7 +16,7 @@ description: 理解 Ja 0.3.3 的极简微内核哲学、核心对象生命周期
 | 直接调用厂商 LLM SDK | 上手快、控制直接 | 缺少多轮会话树、工具批并发、审批挂起恢复、崩溃恢复、预算/死循环保护与统一流式背压 |
 | Python / Node Agent 框架 | 社区示例多 | 需在 Java 业务系统旁维护跨语言服务、额外的部署/监控链路与鉴权同步成本 |
 | 重型一体化 AI 平台 | 内置 UI / 网关 / 向量库 | 将 Web 框架、数据库与厂商 SDK 深度耦合，难以嵌入现有多租户微服务体系 |
-| **Ja 0.3.3** | **纯 Java 21 嵌入式运行时、零厂商 SDK 绑定、事务化持久化、统一 HITL 挂起、崩溃恢复、多租户原生隔离** | 专注后端核心运行时与标准扩展，不内置聊天 UI 或特定厂商生态绑定 |
+| **Ja 0.3.4** | **纯 Java 21 嵌入式运行时、零厂商 SDK 绑定、事务化持久化、统一 HITL 挂起、崩溃恢复、多租户原生隔离** | 专注后端核心运行时与标准扩展，不内置聊天 UI 或特定厂商生态绑定 |
 
 ## 适用场景
 
@@ -46,11 +46,11 @@ flowchart LR
 
 ## 模块分层与仓库版图
 
-Ja 0.3.3 的根 Maven Reactor 包含 **14 个工程**（`ja-parent` + `ja-bom` + **12 个库模块**），按核心、扩展（`extensions/`）与启动器（`starters/`）清晰分层：
+Ja 0.3.4 的根 Maven Reactor 包含 **14 个工程**（`ja-parent` + `ja-bom` + **12 个库模块**），按核心、扩展（`extensions/`）与启动器（`starters/`）清晰分层：
 
 ```mermaid
 flowchart TB
-    subgraph Reactor["Ja 0.3.3 Maven Reactor (14 工程 / 12 库模块)"]
+    subgraph Reactor["Ja 0.3.4 Maven Reactor (14 工程 / 12 库模块)"]
         direction TB
         Starters["starters/<br/>ja-agent-spring-boot-starter · ja-agent-solon-starter"]
         CoreMod["核心<br/>ja-agent-core · ja-ai"]
@@ -64,7 +64,7 @@ flowchart TB
 
 ### 能力优先的包结构（1:1 对齐 ArtifactId）
 
-Ja 0.3.3 保留了 DDD 的依赖倒置、聚合约束和端口隔离，同时去掉了公共 API 中机械的 `domain / application / infrastructure` 三层包壳，每个模块的根包名与 ArtifactId 严格一一对应：
+Ja 0.3.4 保留了 DDD 的依赖倒置、聚合约束和端口隔离，同时去掉了公共 API 中机械的 `domain / application / infrastructure` 三层包壳，每个模块的根包名与 ArtifactId 严格一一对应：
 
 | 模块 | 根包名 | 核心职责 |
 | --- | --- | --- |

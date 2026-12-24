@@ -5,7 +5,7 @@ description: Orchestrate multi-step and multi-specialist collaboration using iso
 
 <!-- @author kongweiguang -->
 
-Ja 0.3.3 natively supports **sub-run collaboration**: spawning child runs with isolated session IDs and frozen context seeds, governed by durable depth, concurrency, tool allowlist, and attachment inheritance policies.
+Ja 0.3.4 natively supports **sub-run collaboration**: spawning child runs with isolated session IDs and frozen context seeds, governed by durable depth, concurrency, tool allowlist, and attachment inheritance policies.
 
 ## 1. Isolation Model
 

@@ -1,9 +1,21 @@
 ---
-title: 变更日志与 v0.3.3 升级指南
-description: Ja 0.3.3 完整生产硬化变更日志（含生命周期排空、耐久取消、ModelEventSink、安全加固与发布验证）及 0.3.0–0.3.2 迁移对照表。
+title: 变更日志与 v0.3.4 升级指南
+description: Ja 0.3.4 变更日志（StdioMcpClient 闭环、共享 AgentRuntime 与动态版本化 RunProfile 解耦、AccessScope 三态权限）及历史升级对照。
 ---
 
 <!-- @author kongweiguang -->
+
+## [0.3.4] — 2026-12-24（StdioMcpClient 闭环与动态版本化 RunProfile）
+
+### 新增
+- **完整 stdio MCP 客户端与共享协议层（`ja-agent-mcp`）**：新增 **`StdioMcpClient`**（实现 `McpClient` / `McpResourceClient` / `McpPromptClient`）、**`McpServerConfig.stdio(...)`**（百分号编码不透明 `stdio:<id>` URI）、**`McpExtension.stdio(...)`**（`ResourceOwnership.OWNED`）、`McpClient.environmentFingerprint()`、`StdioMcpTransport.environmentFingerprint()`、共享组合类 `McpProtocolOperations` / `McpExchange`，以及绑定具体 `ProcessGeneration` 的 `StdioSession`（单代单次握手与重启后工具 Schema 漂移拦截）。
+- **共享 `AgentRuntime` 与动态版本化 `RunProfile`（`ja-agent-core`）**：新增 **`RunProfileResolver`** SPI、**`InMemoryRunProfileRegistry`**（原子不可变快照、同版本不可变、历史版本保留与租户撤销 tombstone）、**`ProfileCeiling`**、三态 **`AccessScope`**（`ALL` / `NONE` / `ONLY`）、声明式 **`ApprovalConstraints`** 与 **`ApprovalPolicy.tighten(...)`**、纯动态 `AgentRuntime` 模式，以及作用域诊断 `validateProfile(SessionKey, String)` / `describeProfile(SessionKey, String)`。
+
+### 变更与关键修复
+- `RunProfile`、`RunProfileSnapshot`、`RunFingerprints`、`StoreRecordCodec` 兼容扩展 `version`、`toolScope`、`mcpServerScope`、`contextPolicy`、`approvalConstraints`、`maxTurns` 与 `fingerprintVersion`（**零 JDBC DDL 变更**，兼容读取并校验旧 v2 快照）。
+- `RecoveryValidator` 拆分“pinned 历史定义校验”与“当前 active 授权/上限校验”（删除或撤权即 fail-closed，暂态故障返回非终态 `PROFILE_RESOLVER_UNAVAILABLE`）；`DefaultSubRunExecutor` 改为按 `SessionKey` 解析并继承/收紧父级约束与真实版本。
+- 统一 HTTP 与 stdio JSON-RPC 信封校验及 ID 匹配（防 `"01"` 类非规范 ID 误匹配），将预执行协议错误（`-32700` / `-32600` / `-32601` / `-32602`）标为确定拒绝，将内部/未知错误（`-32603` / `-32000..-32099`）标为 `OUTCOME_UNKNOWN`。
+- 根治空集合权限变全放行问题，移除 `AgentSession` 中所有 `resolveProfileOrDefault` 静默回退，在 `ToolBatchPreflight` 强制运行 `ApprovalArgumentProjector` 脱敏底线，将 per-run `effectiveApprovalPolicy` / `effectiveContextPolicy` / `effectiveMaxTurns` 贯穿至 `RequestPlanner` / `RunEngine` / `ToolBatchPreflight` / `ToolBatchExecutor` / durable abort，并拆分 caller-request 指纹以保证 Profile 热更新后同 `operationKey` 重试不冲突。
 
 ## [0.3.3] — 2026-12-24（统一架构与生产硬化正式版）
 

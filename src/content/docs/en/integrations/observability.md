@@ -13,7 +13,7 @@ description: 37 low-cardinality Micrometer metrics (including 7 live operational
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-observability</artifactId>
-  <version>0.3.3</version>
+  <version>0.3.4</version>
 </dependency>
 ```
 
@@ -41,7 +41,7 @@ AgentRuntime runtime = Ja.agent()
         .build();
 ```
 
-## 2. 7 Live Operational Metrics (New in Ja 0.3.3)
+## 2. 7 Live Operational Metrics (New in Ja 0.3.4)
 
 | Metric Name | Type | Description |
 | --- | --- | --- |

@@ -5,7 +5,7 @@ description: Deep dive into the 5-port AgentStore, 9 RunCommit commands, Executi
 
 <!-- @author kongweiguang -->
 
-Ja 0.3.3 guarantees no lost progress and no duplicate side effects across restarts or network blips through the **unified 5-port `AgentStore`**, **preflight persistence (`PrepareToolBatch`)**, **lease fencing (`ExecutionFence`)**, **durable cancellation (`CancelResult`)**, **automated crash recovery (`RunRecoveryScanner`)**, and **`OUTCOME_UNKNOWN` operator reconciliation**.
+Ja 0.3.4 guarantees no lost progress and no duplicate side effects across restarts or network blips through the **unified 5-port `AgentStore`**, **preflight persistence (`PrepareToolBatch`)**, **lease fencing (`ExecutionFence`)**, **durable cancellation (`CancelResult`)**, **automated crash recovery (`RunRecoveryScanner`)**, and **`OUTCOME_UNKNOWN` operator reconciliation**.
 
 ## 1. Unified 5-Port `AgentStore`
 
@@ -37,6 +37,12 @@ Both lease renewal and cancellation intents are durable state:
 
 - **`renew(...)` returns `RenewResult`** carrying `LeaseStatus`: **`RENEWED` | `CANCEL_REQUESTED` | `FENCE_LOST`**. During `CANCEL_REQUESTED`, leases continue renewing so confirmed non-`SAFE` tool results can commit safely before closing.
 - **`store.requestCancel(CancelRequest)` returns `CancelResult`** carrying `state`, `newlyRequested`, and `terminal`. **Never assume returning means terminal `CANCELLED`**—handle `CANCEL_REQUESTED` separately!
+
+### Versioned Profile Recovery & Hot-Update Idempotency (Ja 0.3.4)
+
+- **Pinned definition vs. active authorization**: `RecoveryValidator` verifies the pinned historical definition via `resolveForRecovery(sessionKey, profileId, version, fingerprint)` and separately checks active authorization/ceilings via `resolve(sessionKey, profileId)`. Prompt-only upgrades to v2 do not break suspended v1 runs, while deleting a profile or revoking a model/tool/MCP server fails closed.
+- **Retryable resolver outages**: transient retryable `JaException` failures from `RunProfileResolver` produce non-terminal `PROFILE_RESOLVER_UNAVAILABLE` rejections so the recovery scanner retries automatically.
+- **Hot-update idempotency & zero-DDL compatibility**: new admissions compute caller-intent fingerprints (`RunFingerprints.callerRequest(...)` / `callerChild(...)`) so retrying the same `operationKey` after a v1 → v2 hot-update returns the original run; `StoreRecordCodec` keeps reading legacy v2 JSON snapshots and validating against v2 fingerprints with zero JDBC DDL changes.
 
 ```java
 import io.github.kongweiguang.ja.agent.store.CancelRequest;

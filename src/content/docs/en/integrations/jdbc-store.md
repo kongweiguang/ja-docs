@@ -13,7 +13,7 @@ Switch to **`JdbcAgentStore`** when your agent requires **multi-replica HA deplo
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-store-jdbc</artifactId>
-  <version>0.3.3</version>
+  <version>0.3.4</version>
 </dependency>
 ```
 
@@ -36,7 +36,7 @@ JdbcAgentStore store = new JdbcAgentStore(dataSource);
 
 ## 2. Schema Version Table + 10 `ja_*` Core Tables
 
-Ja 0.3.3 adds **`ja_schema_version`** (`component = 'agent-store'`, `schema_version = 1`) plus 10 tables partitioned by composite key prefix `(tenant_id, user_id, session_id)` with `ON DELETE CASCADE`:
+Ja 0.3.4 adds **`ja_schema_version`** (`component = 'agent-store'`, `schema_version = 1`) plus 10 tables partitioned by composite key prefix `(tenant_id, user_id, session_id)` with `ON DELETE CASCADE`:
 
 | # | Table | Responsibility |
 | --- | --- | --- |

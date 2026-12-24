@@ -13,7 +13,7 @@ description: 纯 JDK 最小 3+1 Workspace SPI、SANDBOXED/ROOTED 本地受限目
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-workspace</artifactId>
-  <version>0.3.3</version>
+  <version>0.3.4</version>
 </dependency>
 ```
 

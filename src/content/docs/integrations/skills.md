@@ -72,7 +72,7 @@ disable-model-invocation: false
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-skills</artifactId>
-  <version>0.3.3</version>
+  <version>0.3.4</version>
 </dependency>
 ```
 
@@ -114,13 +114,13 @@ skills.onSnapshotChanged(() -> System.out.println("Skills 快照已刷新"));
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-skills-jdbc</artifactId>
-  <version>0.3.3</version>
+  <version>0.3.4</version>
 </dependency>
 ```
 
 ### Schema 版本表与单表 `ja_skill`
 
-Ja 0.3.3 新增 `ja_schema_version`（`component = 'agent-skills'`，`schema_version = 1`）与单表 `ja_skill`（复合主键 `(tenant_id, namespace, name)`，MySQL 8.4 强制 `utf8mb4_0900_bin`）。注意 **`SkillScope` 的 `tenantId` / `namespace` 严禁包含首尾空白或 NUL 字符**。
+Ja 0.3.4 新增 `ja_schema_version`（`component = 'agent-skills'`，`schema_version = 1`）与单表 `ja_skill`（复合主键 `(tenant_id, namespace, name)`，MySQL 8.4 强制 `utf8mb4_0900_bin`）。注意 **`SkillScope` 的 `tenantId` / `namespace` 严禁包含首尾空白或 NUL 字符**。
 
 ### 完整读写分离示例（管理端写入 + 运行时多租户读取）
 
