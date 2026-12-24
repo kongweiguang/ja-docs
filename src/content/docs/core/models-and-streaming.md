@@ -29,19 +29,24 @@ ModelRef gptResponses = ModelRef.openAiResponses("gpt-4.1");
 ModelRef claude = ModelRef.anthropic("claude-sonnet-4-5");
 ModelRef gemini = ModelRef.gemini("gemini-2.5-flash");
 
-// 自定义厂商/网关只需选择匹配协议并传入 baseUrl（可选指定 credentialId 与 provider 标识）
-String baseUrl = System.getenv("LLM_BASE_URL");
-ModelRef deepseekOpenAi = ModelRef.openAi("deepseek-chat", baseUrl, "DEEPSEEK_API_KEY")
+// 自定义厂商/网关：选择匹配协议并传入具体 baseUrl、匹配的模型名与凭据标识
+ModelRef deepseekOpenAi = ModelRef.openAi("deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY")
         .withProvider("deepseek");
 ModelRef deepseekAnthropic = ModelRef.anthropic(
                 "deepseek-chat", "https://api.deepseek.com/anthropic", "DEEPSEEK_API_KEY")
         .withProvider("deepseek");
+
+// 无凭据本地 Ollama / vLLM：显式清空 credentialId
+ModelRef localOllama = ModelRef.openAi("qwen3", "http://localhost:11434")
+        .withoutCredential()
+        .withProvider("ollama");
+
 // 自定义 Origin 默认使用 conservative()；确认网关支持视觉/原生 Schema 后显式开启
 ModelRef customVision = deepseekOpenAi.withCapabilities(ModelCapabilities.openAiOfficialDefaults());
 ```
 
 :::tip[按 Origin 自动选择兼容与能力声明]
-4 种真实协议都遵循统一的 Origin 感知默认值：官方 HTTPS Origin 自动使用默认环境变量密钥标识（`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`）、`CompatibilityProfile.standard()` 与官方 `ModelCapabilities`；自定义 Origin 默认 `credentialId = null`（除非显式传入）、`CompatibilityProfile.conservative()` 与 `ModelCapabilities.conservative()`。自定义 Origin 默认使用保守能力声明，确保结构化输出自动回退到稳定的 `TOOL_FALLBACK` 策略；确认能力后再通过 `.withCapabilities(...)` 显式开启。
+4 种真实协议都遵循统一的 Origin 感知默认值：官方 HTTPS Origin 自动使用默认环境变量密钥标识（`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`）、`CompatibilityProfile.standard()` 与官方 `ModelCapabilities`；自定义 Origin 默认 `credentialId = null`（除非显式传入）、`CompatibilityProfile.conservative()` 与 `ModelCapabilities.conservative()`。自定义 Origin 默认使用保守能力声明，确保结构化输出自动回退到稳定的 `TOOL_FALLBACK` 策略；确认能力后再通过 `.withCapabilities(...)` 显式开启。无凭据本地端点可调用 `.withoutCredential()` 显式清空 `credentialId`。
 
 端点统一由 `ModelRouteSupport.resolveEndpoint(api, model, baseOrEndpoint)` 解析：未传时使用官方默认端点；传入版本化基址时追加对应资源路径；传入裸 Origin 或任意前缀时追加默认版本前缀与资源路径；已经是完整端点则保持原样（幂等），后缀冲突则快速失败。`.withEndpoint(URI)` 会清空 `credentialId` 并在 Origin 或 userinfo 变化时重新计算兼容配置与能力声明。
 :::
@@ -55,9 +60,18 @@ import io.github.kongweiguang.ja.ai.spi.CredentialResolver;
 import io.github.kongweiguang.ja.ai.spi.Credentials;
 import java.util.Optional;
 
-CredentialResolver vaultFirst = Credentials.composite(
-        credentialId -> Optional.ofNullable(mySecretVault.getSecret(credentialId)),
-        Credentials.fromEnvironment());
+public class VaultCredentials {
+
+    interface SecretVault {
+        String getSecret(String credentialId);
+    }
+
+    CredentialResolver vaultFirst(SecretVault mySecretVault) {
+        return Credentials.composite(
+                credentialId -> Optional.ofNullable(mySecretVault.getSecret(credentialId)),
+                Credentials.fromEnvironment());
+    }
+}
 ```
 
 :::caution[安全红线]
@@ -107,12 +121,42 @@ try (OkHttpTransport transport = new OkHttpTransport(opts)) {
 如果你需要对接公司内部私有 LLM 协议并实现自定义 `ModelProvider`，**务必重写 3 参数重载**：
 
 ```java
-@Override
-public EventStream<AssistantMessageEvent, AssistantMessage> stream(
-        CompletionRequest request,
-        CancellationToken cancellation,
-        ModelEventSink eventSink) {
-    // 直接向 eventSink 发送内部模型生命周期事件，避免被 256 条有界订阅队列丢弃
+import io.github.kongweiguang.ja.ai.model.AssistantMessage;
+import io.github.kongweiguang.ja.ai.model.CompletionRequest;
+import io.github.kongweiguang.ja.ai.model.ModelRef;
+import io.github.kongweiguang.ja.ai.spi.ModelProvider;
+import io.github.kongweiguang.ja.ai.stream.AssistantMessageEvent;
+import io.github.kongweiguang.ja.ai.stream.CancellationToken;
+import io.github.kongweiguang.ja.ai.stream.EventStream;
+import io.github.kongweiguang.ja.ai.stream.ModelEventSink;
+
+public final class CustomProvider implements ModelProvider {
+    private final String protocolId;
+    private final ModelProvider delegate;
+
+    public CustomProvider(String protocolId, ModelProvider delegate) {
+        this.protocolId = protocolId;
+        this.delegate = delegate;
+    }
+
+    @Override
+    public String api() {
+        return protocolId;
+    }
+
+    @Override
+    public boolean supports(ModelRef model) {
+        return protocolId.equals(model.api());
+    }
+
+    @Override
+    public EventStream<AssistantMessageEvent, AssistantMessage> stream(
+            CompletionRequest request,
+            CancellationToken cancellation,
+            ModelEventSink eventSink) {
+        // 将内部适配器产生的事件按序转发给 eventSink，避免被 256 条有界订阅队列丢弃
+        return delegate.stream(request, cancellation, eventSink);
+    }
 }
 ```
 
@@ -122,5 +166,5 @@ public EventStream<AssistantMessageEvent, AssistantMessage> stream(
 
 - **可空 `ToolCall.thoughtSignature`**：用于 Gemini / Responses 等需要跨轮次原样回传推理签名的协议重放，框架会自动在发往前端用户 SSE 的载荷中剔除该内部字段，避免泄露或浪费带宽。
 - **终态信号解耦**：`DefaultEventStream` 已将终态完成信号与 256 条历史事件缓冲解耦，晚到的订阅者不会再误触发 `SlowSubscriberException`。
-- **提示词缓存（`PromptCachePolicy`）**：支持 `off()` / `auto()` / `ephemeral()` / `extended()`。
+- **提示词缓存（`PromptCachePolicy`）**：支持 `off()` / `auto(cacheKey)` / `ephemeral(cacheKey)` / `extended(cacheKey, retention)`。
 - **协作式取消（`CancellationToken`）**：所有 HTTP/SSE、工具与摘要调用均接受显式 `CancellationToken`，配合 `RunBudget.deadline` / `maxActiveDuration` 在 `CALL_MODEL` 与摘要生成期间即时中断。

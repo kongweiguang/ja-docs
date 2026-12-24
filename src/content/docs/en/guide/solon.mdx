@@ -25,6 +25,13 @@ description: Integrate Solon 4.1 with ja-agent-solon-starter—explicit Props bi
     <version>4.1.1</version>
   </dependency>
 
+  <!-- Optional: add when using skills such as SkillsExtension / FileSystemSkillSource -->
+  <dependency>
+    <groupId>io.github.kongweiguang</groupId>
+    <artifactId>ja-agent-skills</artifactId>
+    <version>1.0.0</version>
+  </dependency>
+
   <!-- Optional: multi-node JDBC persistence (pair with ja.agent.store.type: jdbc) -->
   <dependency>
     <groupId>io.github.kongweiguang</groupId>
@@ -45,11 +52,12 @@ ja:
     system-prompt: "You are a careful backend business assistant."
     max-turns: 16
     model:
-      provider: deepseek          # optional; defaults to null and inferred from api
+      provider: deepseek          # observability label only (optional; defaults to null, inferred from api); never selects vendor endpoints or switches protocol
       name: deepseek-chat
       api: openai-completions
-      base-url: ${JA_LLM_BASE_URL} # e.g. https://api.deepseek.com/v1; omitted uses official default base URL
+      base-url: ${JA_LLM_BASE_URL} # required for third-party vendors (e.g. DeepSeek), such as https://api.deepseek.com/v1; omitting falls back to the official default
       credential-id: DEEPSEEK_API_KEY # default is null (official HTTPS origins auto-match issuer env var)
+      thinking-level: OFF         # OFF | MINIMAL | LOW | MEDIUM | HIGH
       temperature: 0.2
     store:
       type: jdbc                 # MEMORY | JSONL | JDBC
@@ -73,6 +81,10 @@ ja:
       heartbeat-interval: 15s
       max-timeout: 10m
 ```
+
+:::caution[Third-party vendors require an explicit `base-url`]
+`ja.agent.model.provider` is only an observability label (defaults to `null`, inferred from `api`) and never selects vendor endpoints or switches protocol. For DeepSeek and other third-party vendors you must set `ja.agent.model.base-url` explicitly (for example `https://api.deepseek.com/v1`); setting only `provider: deepseek` + `credential-id: DEEPSEEK_API_KEY` while omitting `base-url` falls back to the official default endpoint and fails. Obsolete `endpoint`-style model properties are rejected fast at startup—use `base-url` instead.
+:::
 
 ### Subtle Differences vs Spring Boot Starter
 
@@ -181,6 +193,8 @@ In Solon apps, always import **`org.noear.solon.web.sse.SseEmitter`** and **`io.
 - **Graceful shutdown (LIFO)**: when the Solon container stops, starter-owned resources close idempotently in reverse order (`AgentSseBridge` → `AgentRuntime` → `OkHttpTransport`).
 
 ### Custom Host Extension Configuration
+
+Add the optional `io.github.kongweiguang:ja-agent-skills:1.0.0` dependency before using the example below (the Solon Starter does not transitively include this extension module):
 
 ```java
 import io.github.kongweiguang.ja.agent.skills.SkillsExtension;

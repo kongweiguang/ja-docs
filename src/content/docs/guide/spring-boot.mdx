@@ -49,10 +49,10 @@ ja:
     system-prompt: "你是一个严谨的后端业务助手。"
     max-turns: 16
     model:
-      provider: deepseek          # 可选；默认 null，由 api 推断
+      provider: deepseek          # 仅可观测性标签（可选；默认 null，由 api 推断）；绝不选择厂商端点或切换协议
       name: deepseek-chat
       api: openai-completions
-      base-url: ${JA_LLM_BASE_URL} # 例如 https://api.deepseek.com/v1；省略则使用官方默认基础地址
+      base-url: ${JA_LLM_BASE_URL} # 第三方厂商（如 DeepSeek）必填，例如 https://api.deepseek.com/v1；省略只会回落到官方默认地址
       credential-id: DEEPSEEK_API_KEY # 默认为 null（官方 HTTPS Origin 自动匹配发行方环境变量）
       temperature: 0.2
       thinking-level: OFF
@@ -88,7 +88,11 @@ ja:
 ```
 
 :::tip[关于 `ModelRouteResolver`、`base-url` 与默认 `credential-id`]
-Ja 1.0 中 `ja.agent.model.provider` 默认为 **`null`**（由 `api` 推断），`ja.agent.model.credential-id` 默认为 **`null`**。不填写 `base-url` 或 `credential-id` 时，`ModelRouteResolver` 会仅针对官方 HTTPS Origin（`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini` / `mock`）解析默认基础地址和默认环境变量名；自定义 Origin 默认 `credentialId = null`（除非显式传入），并采用 `CompatibilityProfile.conservative()` 与 `ModelCapabilities.conservative()`。
+Ja 1.0 中 `ja.agent.model.provider` 默认为 **`null`**（由 `api` 推断），`ja.agent.model.credential-id` 默认为 **`null`**。**`provider` 只是可观测性标签，绝不会选择厂商端点或切换协议**——`provider: deepseek` 并不代表请求会发往 DeepSeek。
+
+**接入第三方厂商（如 DeepSeek）时必须显式配置 `base-url`**（例如 `https://api.deepseek.com/v1`）。如果只写 `provider: deepseek` + `credential-id: DEEPSEEK_API_KEY` 却省略 `base-url`，请求仍会发往官方默认端点并失败。旧的 `endpoint` 类模型属性已废弃，启动时会快速失败，请统一改用 `base-url`。
+
+不填写 `base-url` 或 `credential-id` 时，`ModelRouteResolver` 会仅针对官方 HTTPS Origin（`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini` / `mock`）解析默认基础地址和默认环境变量名；自定义 Origin 默认 `credentialId = null`（除非显式传入），并采用 `CompatibilityProfile.conservative()` 与 `ModelCapabilities.conservative()`。
 同时，**摘要模型（含 `ja.agent.compaction.summary.model-base-url`）绝不会在不同 Origin 或不同协议间静默继承主模型凭据**——自建代理或跨厂商路由时请显式指定 `credential-id`。
 :::
 
@@ -240,14 +244,14 @@ Starter 通过自动配置类完成装配（全部受 `ja.agent.enabled=true` �
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `ja.agent.model.provider` | `String` | **`null`** | 模型提供商标识（默认 `null`，由 `api` 推断） |
+| `ja.agent.model.provider` | `String` | **`null`** | 模型提供商标识（默认 `null`，由 `api` 推断）；仅可观测性标签，绝不选择厂商端点或切换协议 |
 | `ja.agent.model.name` | `String` | **`null`** | 模型名称；仅 `openai-completions` / `openai-responses` 且未设置 `base-url` 时零配置默认为 `gpt-4.1-mini`，`mock` 默认为 `mock`，其余场景必填 |
 | `ja.agent.model.api` | `String` | `openai-completions` | 线协议标识（`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini` / `mock`） |
-| `ja.agent.model.base-url` | `String` | 按官方 Origin 自动推导 | 自定义厂商/网关基础地址；支持 Gemini `{model}` 模板 |
+| `ja.agent.model.base-url` | `String` | 按官方 Origin 自动推导 | 自定义厂商/网关基础地址；第三方厂商（如 DeepSeek）必填，省略时仅回落到官方默认端点；支持 Gemini `{model}` 模板 |
 | `ja.agent.model.credential-id` | `String` | **`null`** | 凭据键名（官方 HTTPS Origin 自动匹配默认环境变量） |
 | `ja.agent.model.api-key` | `String` | `null` | 本地开发覆盖密钥（自动脱敏，生产勿硬编码） |
 | `ja.agent.model.temperature` | `Double` | `null` | 采样温度覆盖（随 `RunProfileSnapshot` 持久化） |
-| `ja.agent.model.thinking-level` | `ThinkingLevel` | `OFF` | 推理思考深度（`OFF` / `LOW` / `MEDIUM` / `HIGH`） |
+| `ja.agent.model.thinking-level` | `ThinkingLevel` | `OFF` | 推理思考深度（`OFF` / `MINIMAL` / `LOW` / `MEDIUM` / `HIGH`） |
 | `ja.agent.model.max-tokens` | `Integer` | `null` | 最大输出 Token |
 | `ja.agent.store.type` | `StoreType` | `MEMORY` | 存储类型：`MEMORY` / `JSONL` / **`JDBC`** |
 | `ja.agent.store.directory` | `String` | `${java.io.tmpdir}/ja-agent-sessions` | `JSONL` 模式落盘目录 |

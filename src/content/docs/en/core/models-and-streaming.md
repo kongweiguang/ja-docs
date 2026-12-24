@@ -29,18 +29,24 @@ ModelRef gptResponses = ModelRef.openAiResponses("gpt-4.1");
 ModelRef claude = ModelRef.anthropic("claude-sonnet-4-5");
 ModelRef gemini = ModelRef.gemini("gemini-2.5-flash");
 
-// Custom vendors/gateways just pick the matching protocol and pass baseUrl (with optional credentialId and provider id)
-String baseUrl = System.getenv("LLM_BASE_URL");
-ModelRef deepseekOpenAi = ModelRef.openAi("deepseek-chat", baseUrl, "DEEPSEEK_API_KEY")
+// Custom vendors/gateways just pick the matching protocol and pass a concrete baseUrl, matching model name, and credentialId
+ModelRef deepseekOpenAi = ModelRef.openAi("deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY")
         .withProvider("deepseek");
 ModelRef deepseekAnthropic = ModelRef.anthropic(
                 "deepseek-chat", "https://api.deepseek.com/anthropic", "DEEPSEEK_API_KEY")
         .withProvider("deepseek");
-ModelRef customVision = deepseekOpenAi.withCapabilities(ModelCapabilities.conservative());
+
+// Keyless local Ollama / vLLM: explicitly clear credentialId
+ModelRef localOllama = ModelRef.openAi("qwen3", "http://localhost:11434")
+        .withoutCredential()
+        .withProvider("ollama");
+
+// Custom origins default to conservative(); opt in explicitly once gateway vision/native schema support is verified
+ModelRef customVision = deepseekOpenAi.withCapabilities(ModelCapabilities.openAiOfficialDefaults());
 ```
 
 :::tip[Origin-aware compatibility and capability defaults]
-All four real protocols share origin-aware defaults: official HTTPS origins get the default env key ID (`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`), `CompatibilityProfile.standard()`, and official `ModelCapabilities`; custom origins get `credentialId = null` (unless explicitly supplied), `CompatibilityProfile.conservative()`, and `ModelCapabilities.conservative()`. Conservative capabilities ensure structured output safely falls back to `TOOL_FALLBACK` until you explicitly opt in with `.withCapabilities(...)`.
+All four real protocols share origin-aware defaults: official HTTPS origins get the default env key ID (`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`), `CompatibilityProfile.standard()`, and official `ModelCapabilities`; custom origins get `credentialId = null` (unless explicitly supplied), `CompatibilityProfile.conservative()`, and `ModelCapabilities.conservative()`. Conservative capabilities ensure structured output safely falls back to `TOOL_FALLBACK` until you explicitly opt in with `.withCapabilities(...)`. Keyless local endpoints can chain `.withoutCredential()` to clear `credentialId` explicitly.
 
 Endpoints are resolved uniformly by `ModelRouteSupport.resolveEndpoint(api, model, baseOrEndpoint)`: missing input uses the official default; a versioned base appends the resource path; a bare origin or arbitrary prefix appends the default version prefix and resource path; an already-complete endpoint is kept as-is (idempotent); conflicting suffixes fail fast. `.withEndpoint(URI)` clears `credentialId` and recomputes compatibility/capabilities when the origin or userinfo changes.
 :::
@@ -54,9 +60,18 @@ import io.github.kongweiguang.ja.ai.spi.CredentialResolver;
 import io.github.kongweiguang.ja.ai.spi.Credentials;
 import java.util.Optional;
 
-CredentialResolver vaultFirst = Credentials.composite(
-        credentialId -> Optional.ofNullable(mySecretVault.getSecret(credentialId)),
-        Credentials.fromEnvironment());
+public class VaultCredentials {
+
+    interface SecretVault {
+        String getSecret(String credentialId);
+    }
+
+    CredentialResolver vaultFirst(SecretVault mySecretVault) {
+        return Credentials.composite(
+                credentialId -> Optional.ofNullable(mySecretVault.getSecret(credentialId)),
+                Credentials.fromEnvironment());
+    }
+}
 ```
 
 :::caution[Security Red Line]
@@ -106,12 +121,42 @@ try (OkHttpTransport transport = new OkHttpTransport(opts)) {
 When implementing a custom `ModelProvider` for an internal LLM gateway, **always override the 3-argument overload**:
 
 ```java
-@Override
-public EventStream<AssistantMessageEvent, AssistantMessage> stream(
-        CompletionRequest request,
-        CancellationToken cancellation,
-        ModelEventSink eventSink) {
-    // Send internal model lifecycle events directly to eventSink so they never drop behind the 256-item subscriber buffer
+import io.github.kongweiguang.ja.ai.model.AssistantMessage;
+import io.github.kongweiguang.ja.ai.model.CompletionRequest;
+import io.github.kongweiguang.ja.ai.model.ModelRef;
+import io.github.kongweiguang.ja.ai.spi.ModelProvider;
+import io.github.kongweiguang.ja.ai.stream.AssistantMessageEvent;
+import io.github.kongweiguang.ja.ai.stream.CancellationToken;
+import io.github.kongweiguang.ja.ai.stream.EventStream;
+import io.github.kongweiguang.ja.ai.stream.ModelEventSink;
+
+public final class CustomProvider implements ModelProvider {
+    private final String protocolId;
+    private final ModelProvider delegate;
+
+    public CustomProvider(String protocolId, ModelProvider delegate) {
+        this.protocolId = protocolId;
+        this.delegate = delegate;
+    }
+
+    @Override
+    public String api() {
+        return protocolId;
+    }
+
+    @Override
+    public boolean supports(ModelRef model) {
+        return protocolId.equals(model.api());
+    }
+
+    @Override
+    public EventStream<AssistantMessageEvent, AssistantMessage> stream(
+            CompletionRequest request,
+            CancellationToken cancellation,
+            ModelEventSink eventSink) {
+        // Forward ordered events from the internal adapter to eventSink so they never drop behind the 256-item subscriber buffer
+        return delegate.stream(request, cancellation, eventSink);
+    }
 }
 ```
 
@@ -121,5 +166,5 @@ The 2-arg `stream(request, cancel)` default method delegates with `ModelEventSin
 
 - **Nullable `ToolCall.thoughtSignature`**: carries provider reasoning signatures across turns for Gemini / Responses replay; automatically stripped from user-facing SSE payloads to avoid leaks and wasted bandwidth.
 - **Decoupled terminal signal**: `DefaultEventStream` decouples terminal completion from the 256-entry history buffer so late subscribers never falsely hit `SlowSubscriberException`.
-- **Prompt caching (`PromptCachePolicy`)**: supports `off()` / `auto()` / `ephemeral()` / `extended()`.
+- **Prompt caching (`PromptCachePolicy`)**: supports `off()` / `auto(cacheKey)` / `ephemeral(cacheKey)` / `extended(cacheKey, retention)`.
 - **Cooperative cancellation (`CancellationToken`)**: every HTTP/SSE, tool, and summary call accepts an explicit `CancellationToken` integrated with `RunBudget.deadline` / `maxActiveDuration` for immediate interruption during `CALL_MODEL` and compaction.

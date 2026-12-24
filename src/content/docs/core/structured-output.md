@@ -97,7 +97,22 @@ if (result.isSuccess()) {
 | `TOOL_FALLBACK` | 注入合成工具 `ja_submit_output`，兼容所有支持工具调用的网关 |
 
 :::tip[为什么自定义 Origin 默认会走 `TOOL_FALLBACK`？]
-第三方厂商与网关（自定义 Origin）对 `response_format: json_schema` 的支持差异很大，因此 `ModelRef` 在自定义 Origin 上默认使用 `CompatibilityProfile.conservative()` 与 `ModelCapabilities.conservative()`，`AUTO` 策略会自动回退到更稳妥的 `TOOL_FALLBACK`。确认你的网关原生支持后，可通过 `.withCapabilities(ModelCapabilities.openAiOfficialDefaults())` 显式开启。
+第三方厂商与网关（自定义 Origin）对 `response_format: json_schema` 的支持差异很大，因此 `ModelRef` 在自定义 Origin 上默认使用 `CompatibilityProfile.conservative()` 与 `ModelCapabilities.conservative()`，`AUTO` 策略会自动回退到更稳妥的 `TOOL_FALLBACK`。
+
+确认网关原生支持后，应按实际已验证能力精确声明，不要为了开启原生 Schema 就直接套用 `ModelCapabilities.openAiOfficialDefaults()`（它会顺带声称支持图片、PDF、带工具原生 Schema 与命名工具选择）：
+
+```java
+import io.github.kongweiguang.ja.ai.model.AttachmentLimits;
+import io.github.kongweiguang.ja.ai.model.MediaModality;
+import io.github.kongweiguang.ja.ai.model.ModelCapabilities;
+import io.github.kongweiguang.ja.ai.model.ModelRef;
+import java.util.Set;
+
+ModelCapabilities verifiedGateway = new ModelCapabilities(true, true, false, true, Set.of(MediaModality.TEXT), Set.of(), AttachmentLimits.defaults());
+ModelRef gatewayModel = ModelRef.openAi("deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY")
+        .withProvider("deepseek")
+        .withCapabilities(verifiedGateway);
+```
 :::
 
 ## 5. 自纠错与校验失败处理

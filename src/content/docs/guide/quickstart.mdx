@@ -179,7 +179,7 @@ String answer = Ja.quickChat(ModelRef.mock("quickstart"), "用一句话介绍 Ja
 
 `ModelRef` 只声明模型协议、基础地址（`baseUrl`）和**凭据标识（`credentialId`）**，**绝不保存明文 API Key**。运行时默认通过 `Credentials.fromEnvironment()` 从对应环境变量读取密钥。
 
-4 种真实线路协议共享完全对称的工厂方法：`ModelRef.openAi(model)` / `openAiResponses(model)` / `anthropic(model)` / `gemini(model)` 使用官方默认端点；第 2 个参数可传入 `baseUrl`（`String` 或 `URI`），第 3 个参数可显式指定 `credentialId`。`baseUrl` 可以是版本化前缀（如 `https://api.deepseek.com/v1`）、裸 Origin 或任意前缀，也可以是已经完整的端点，统一由 `ModelRouteSupport.resolveEndpoint(api, model, baseOrEndpoint)` 规范化。
+4 种真实线路协议共享完全对称的工厂方法：`ModelRef.openAi(model)` / `openAiResponses(model)` / `anthropic(model)` / `gemini(model)` 使用官方默认端点；第 2 个参数可传入 `baseUrl`（`String` 或 `URI`），第 3 个参数可显式指定 `credentialId`。`baseUrl` 可以是版本化前缀（如 `https://api.deepseek.com/v1`）、裸 Origin 或任意前缀，也可以是已经完整的端点，统一由 `ModelRouteSupport.resolveEndpoint(api, model, baseOrEndpoint)` 规范化。2/3 参数工厂会拒绝 `null` 或空白 `baseUrl`；自定义示例需传入确定的具体值，或先用非空校验读取环境变量，不要直接把 `System.getenv(...)` 结果传入。
 
 <Tabs>
   <TabItem label="OpenAI (Chat Completions)">
@@ -187,10 +187,14 @@ String answer = Ja.quickChat(ModelRef.mock("quickstart"), "用一句话介绍 Ja
 // 1. 官方默认：读取环境变量 OPENAI_API_KEY
 ModelRef official = ModelRef.openAi("gpt-4.1-mini");
 
-// 2. 自定义 baseUrl（从环境变量或配置读取）+ 显式 credentialId
-String baseUrl = System.getenv("LLM_BASE_URL"); // 例如 https://api.deepseek.com/v1
-ModelRef custom = ModelRef.openAi("gpt-4.1-mini", baseUrl, "LLM_API_KEY")
-        .withProvider("deepseek"); // 可选：仅修改 provider 标识
+// 2. 自定义厂商（DeepSeek）：baseUrl 与模型名必须匹配
+ModelRef deepseek = ModelRef.openAi("deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY")
+        .withProvider("deepseek"); // 可选：仅设置可观测性标签，不切换协议或端点
+
+// 3. 无凭据本地 Ollama / vLLM：显式清空 credentialId
+ModelRef local = ModelRef.openAi("qwen3", "http://localhost:11434")
+        .withoutCredential()
+        .withProvider("ollama");
 ```
   </TabItem>
   <TabItem label="OpenAI (Responses)">
@@ -198,9 +202,8 @@ ModelRef custom = ModelRef.openAi("gpt-4.1-mini", baseUrl, "LLM_API_KEY")
 // 1. 官方默认：读取环境变量 OPENAI_API_KEY
 ModelRef official = ModelRef.openAiResponses("gpt-4.1-mini");
 
-// 2. 自定义 baseUrl + credentialId
-String baseUrl = System.getenv("LLM_BASE_URL");
-ModelRef custom = ModelRef.openAiResponses("gpt-4.1-mini", baseUrl, "LLM_API_KEY")
+// 2. 自定义网关：传入具体 baseUrl 与匹配的模型名
+ModelRef custom = ModelRef.openAiResponses("gpt-4.1-mini", "https://gateway.example.com/v1", "GATEWAY_API_KEY")
         .withProvider("my-gateway"); // 可选
 ```
   </TabItem>
@@ -209,10 +212,8 @@ ModelRef custom = ModelRef.openAiResponses("gpt-4.1-mini", baseUrl, "LLM_API_KEY
 // 1. 官方默认：读取环境变量 ANTHROPIC_API_KEY
 ModelRef official = ModelRef.anthropic("claude-sonnet-4-5");
 
-// 2. 自定义 baseUrl + credentialId
-// DeepSeek 也提供 Anthropic Messages 协议，传入 https://api.deepseek.com/anthropic 即可
-String baseUrl = System.getenv("LLM_BASE_URL");
-ModelRef custom = ModelRef.anthropic("claude-sonnet-4-5", baseUrl, "LLM_API_KEY")
+// 2. 自定义厂商（DeepSeek Anthropic Messages 协议）：模型名必须使用 deepseek-chat
+ModelRef custom = ModelRef.anthropic("deepseek-chat", "https://api.deepseek.com/anthropic", "DEEPSEEK_API_KEY")
         .withProvider("deepseek"); // 可选
 ```
   </TabItem>
@@ -221,16 +222,15 @@ ModelRef custom = ModelRef.anthropic("claude-sonnet-4-5", baseUrl, "LLM_API_KEY"
 // 1. 官方默认：读取环境变量 GEMINI_API_KEY
 ModelRef official = ModelRef.gemini("gemini-2.5-flash");
 
-// 2. 自定义 baseUrl + credentialId
-String baseUrl = System.getenv("LLM_BASE_URL");
-ModelRef custom = ModelRef.gemini("gemini-2.5-flash", baseUrl, "LLM_API_KEY")
+// 2. 自定义网关：传入具体 baseUrl 与匹配的模型名
+ModelRef custom = ModelRef.gemini("gemini-2.5-flash", "https://gateway.example.com", "GATEWAY_API_KEY")
         .withProvider("my-gateway"); // 可选
 ```
   </TabItem>
 </Tabs>
 
 :::note[厂商与网关不是独立协议类型]
-DeepSeek（同时支持 OpenAI 与 Anthropic 协议）、通义千问、Ollama、vLLM、OneAPI / LiteLLM 以及企业内部网关都**不是**单独的协议或特殊的 `ModelRef` 工厂。只需选择与之匹配的协议（`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini`），再配置对应的 `baseUrl` 即可；`.withProvider(...)` 仅用于设置可观测性使用的 provider 标识，不会切换协议。自定义 Origin 未显式传入 `credentialId` 时默认为 `null`，并自动采用保守的兼容与能力声明。
+DeepSeek（同时支持 OpenAI 与 Anthropic 协议）、通义千问、Ollama、vLLM、OneAPI / LiteLLM 以及企业内部网关都**不是**单独的协议或特殊的 `ModelRef` 工厂。只需选择与之匹配的协议（`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini`），再配置对应的 `baseUrl` 即可；`.withProvider(...)` 仅用于设置可观测性使用的 provider 标识，不会切换协议。自定义 Origin 未显式传入 `credentialId` 时默认为 `null`，并自动采用保守的兼容与能力声明；无凭据本地服务可显式链式调用 `.withoutCredential()` 清空凭据查找，确认网关能力后再用 `.withCapabilities(...)` 显式开启。
 :::
 
 ## 4. 添加业务工具与实时流式输出
@@ -275,11 +275,17 @@ public class StreamingOrderAgent {
     }
 
     public static void main(String[] args) throws Exception {
-        // 官方默认可写 ModelRef.openAi("gpt-4.1-mini")；自定义网关/厂商从环境变量或配置读取 baseUrl
+        // 官方默认：ModelRef.openAi("gpt-4.1-mini")；自定义厂商/网关同时读取 baseUrl 与模型名
         String baseUrl = System.getenv("LLM_BASE_URL");
-        ModelRef model = baseUrl == null || baseUrl.isBlank()
-                ? ModelRef.openAi("gpt-4.1-mini")
-                : ModelRef.openAi("gpt-4.1-mini", baseUrl, "LLM_API_KEY");
+        String modelName = System.getenv("LLM_MODEL");
+        ModelRef model;
+        if (baseUrl == null || baseUrl.isBlank()) {
+            model = ModelRef.openAi("gpt-4.1-mini");
+        } else if (modelName == null || modelName.isBlank()) {
+            throw new IllegalStateException("设置 LLM_BASE_URL 时请同时设置 LLM_MODEL（例如 deepseek-chat）");
+        } else {
+            model = ModelRef.openAi(modelName, baseUrl, "LLM_API_KEY");
+        }
 
         // 1. 应用级共享 AgentRuntime（启动创建、关闭销毁）
         try (AgentRuntime runtime = Ja.agent()
@@ -335,9 +341,9 @@ public class StreamingOrderAgent {
 | --- | --- | --- | --- |
 | 1 | 忘开 **`-parameters`**（也没写 `@JsonProperty`） | 工具 Schema 字段名变成 `arg0`、`arg1`，模型传参错乱或调用失败 | 在 Maven / Gradle / IDEA 开启 `-parameters`，或参数前加 `@JsonProperty("参数名")` |
 | 2 | `run.events().onEvent(e -> ...)` 直接当 `AgentEvent` 匹配 | 编译报错 | 回调类型是 `SequencedEvent<AgentEvent>`，先调用 **`sequenced.event()`** 解包 |
-| 3 | 每个 HTTP 请求都 `new AgentRuntime` | 线程/连接池泄漏、恢复扫描器重复启动、内存暴涨 | 应用启动时建**单例 `AgentRuntime`**，停机时 `drain()` 再 `close()`，请求内只调用 `runtime.openSession(sessionKey)` |
+| 3 | 每个 HTTP 请求都 `new AgentRuntime` | 线程/连接池泄漏、恢复扫描器重复启动、内存暴涨 | 应用启动时建**单例 `AgentRuntime`**，停机时先 `drain(Duration.ofSeconds(10))` 再 `close()`，请求内只调用 `runtime.openSession(sessionKey)` |
 | 4 | 把明文 API Key 直接传给 `ModelRef` | 密钥泄漏风险，且无法匹配环境变量 | `ModelRef` 只传 **`credentialId`**（如 `"DEEPSEEK_API_KEY"`），由 `CredentialResolver`（默认读环境变量）解析 |
-| 5 | 工具命中审批挂起后直接调用 `run.result().join()` | 程序永久卡死等待人工响应 | 先通过有界循环轮询 `session.openSuspension(runId)`（或独立审批接口）提交 `submitSuspension(...)`，再取最终结果 |
+| 5 | 工具命中审批挂起后直接调用 `run.result().toCompletableFuture().join()` | 程序永久卡死等待人工响应 | 先通过有界循环轮询 `session.openSuspension(runId)`（或独立审批接口）提交 `submitSuspension(...)`，再取最终结果 |
 | 6 | 引入 **Jackson 3**（`tools.jackson.core:*`）或厂商 AI SDK | Maven Enforcer 构建直接失败，或 Spring Boot 3.x 双 Jackson 冲突 | 保持使用 **Jackson 2.x**（Ja 托管 `2.19.4`）；Ja 不依赖 `com.openai:*` / `com.anthropic:*` |
 
 :::caution[多租户安全红线]

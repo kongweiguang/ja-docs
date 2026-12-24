@@ -49,10 +49,10 @@ ja:
     system-prompt: "You are a careful backend business assistant."
     max-turns: 16
     model:
-      provider: deepseek          # optional; defaults to null and inferred from api
+      provider: deepseek          # observability label only (optional; defaults to null, inferred from api); never selects vendor endpoints or switches protocol
       name: deepseek-chat
       api: openai-completions
-      base-url: ${JA_LLM_BASE_URL} # e.g. https://api.deepseek.com/v1; omitted uses official default base URL
+      base-url: ${JA_LLM_BASE_URL} # required for third-party vendors (e.g. DeepSeek), such as https://api.deepseek.com/v1; omitting falls back to the official default
       credential-id: DEEPSEEK_API_KEY # default is null (official HTTPS origins auto-match issuer env var)
       temperature: 0.2
       thinking-level: OFF
@@ -88,7 +88,11 @@ ja:
 ```
 
 :::tip[About `ModelRouteResolver`, `base-url` & default `credential-id`]
-In Ja 1.0, `ja.agent.model.provider` defaults to **`null`** (inferred from `api`), and `ja.agent.model.credential-id` defaults to **`null`**. When `base-url` or `credential-id` is omitted, `ModelRouteResolver` resolves defaults only for official HTTPS origins (`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini` / `mock`); custom origins default to `credentialId = null` (unless explicitly supplied) with `CompatibilityProfile.conservative()` and `ModelCapabilities.conservative()`.
+In Ja 1.0, `ja.agent.model.provider` defaults to **`null`** (inferred from `api`), and `ja.agent.model.credential-id` defaults to **`null`**. **`provider` is only an observability label and never selects vendor endpoints or switches protocol**—`provider: deepseek` does not route requests to DeepSeek by itself.
+
+**Third-party vendors such as DeepSeek require an explicit `base-url`** (for example `https://api.deepseek.com/v1`). Setting only `provider: deepseek` + `credential-id: DEEPSEEK_API_KEY` while omitting `base-url` still points at the official default endpoint and fails. Obsolete `endpoint`-style model properties are rejected fast at startup—use `base-url` instead.
+
+When `base-url` or `credential-id` is omitted, `ModelRouteResolver` resolves defaults only for official HTTPS origins (`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini` / `mock`); custom origins default to `credentialId = null` (unless explicitly supplied) with `CompatibilityProfile.conservative()` and `ModelCapabilities.conservative()`.
 Moreover, **compaction summary models (including `ja.agent.compaction.summary.model-base-url`) never silently inherit primary model credentials across origins or protocols**—specify `credential-id` explicitly for custom proxies or cross-vendor routing.
 :::
 
@@ -240,14 +244,14 @@ All auto-configurations are gated by `ja.agent.enabled=true`:
 
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
-| `ja.agent.model.provider` | `String` | **`null`** | Provider identifier (defaults to `null`, inferred from `api`) |
+| `ja.agent.model.provider` | `String` | **`null`** | Provider identifier (defaults to `null`, inferred from `api`); observability label only, never selects vendor endpoints or switches protocol |
 | `ja.agent.model.name` | `String` | **`null`** | Model name; defaults to `gpt-4.1-mini` only for `openai-completions` / `openai-responses` without `base-url`, `mock` for `mock`, required otherwise |
 | `ja.agent.model.api` | `String` | `openai-completions` | Wire protocol (`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini` / `mock`) |
-| `ja.agent.model.base-url` | `String` | Derived for official origins | Custom vendor/gateway base URL; supports Gemini `{model}` template |
+| `ja.agent.model.base-url` | `String` | Derived for official origins | Custom vendor/gateway base URL; required for third-party vendors (e.g. DeepSeek), omitting falls back to official default endpoint; supports Gemini `{model}` template |
 | `ja.agent.model.credential-id` | `String` | **`null`** | Credential ID (official HTTPS origins auto-match issuer env var) |
 | `ja.agent.model.api-key` | `String` | `null` | Local dev override (redacted; never hardcode in prod) |
 | `ja.agent.model.temperature` | `Double` | `null` | Sampling temperature override (persisted in `RunProfileSnapshot`) |
-| `ja.agent.model.thinking-level` | `ThinkingLevel` | `OFF` | Reasoning effort (`OFF` / `LOW` / `MEDIUM` / `HIGH`) |
+| `ja.agent.model.thinking-level` | `ThinkingLevel` | `OFF` | Reasoning effort (`OFF` / `MINIMAL` / `LOW` / `MEDIUM` / `HIGH`) |
 | `ja.agent.model.max-tokens` | `Integer` | `null` | Max output tokens |
 | `ja.agent.store.type` | `StoreType` | `MEMORY` | Storage backend: `MEMORY` / `JSONL` / **`JDBC`** |
 | `ja.agent.store.directory` | `String` | `${java.io.tmpdir}/ja-agent-sessions` | Directory for `JSONL` store |

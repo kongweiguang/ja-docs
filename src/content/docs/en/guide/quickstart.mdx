@@ -179,7 +179,7 @@ String answer = Ja.quickChat(ModelRef.mock("quickstart"), "Describe Ja in one se
 
 `ModelRef` declares only the wire protocol, base URL (`baseUrl`), and **credential identifier (`credentialId`)**—**never a plaintext API key**. By default `Credentials.fromEnvironment()` resolves the secret from the matching environment variable.
 
-All 4 real wire protocols share completely symmetric factories: `ModelRef.openAi(model)` / `openAiResponses(model)` / `anthropic(model)` / `gemini(model)` use official defaults; the 2nd arg accepts a `baseUrl` (`String` or `URI`), and the 3rd arg accepts an explicit `credentialId`. `baseUrl` can be a versioned prefix (e.g. `https://api.deepseek.com/v1`), bare origin, arbitrary prefix, or a complete endpoint—normalized uniformly by `ModelRouteSupport.resolveEndpoint(api, model, baseOrEndpoint)`.
+All 4 real wire protocols share completely symmetric factories: `ModelRef.openAi(model)` / `openAiResponses(model)` / `anthropic(model)` / `gemini(model)` use official defaults; the 2nd arg accepts a `baseUrl` (`String` or `URI`), and the 3rd arg accepts an explicit `credentialId`. `baseUrl` can be a versioned prefix (e.g. `https://api.deepseek.com/v1`), bare origin, arbitrary prefix, or a complete endpoint—normalized uniformly by `ModelRouteSupport.resolveEndpoint(api, model, baseOrEndpoint)`. The 2/3-arg factories reject `null` or blank `baseUrl`; custom examples must pass a concrete value or check env vars for non-null/non-blank first instead of passing `System.getenv(...)` directly.
 
 <Tabs>
   <TabItem label="OpenAI (Chat Completions)">
@@ -187,10 +187,14 @@ All 4 real wire protocols share completely symmetric factories: `ModelRef.openAi
 // 1. Official default: reads env var OPENAI_API_KEY
 ModelRef official = ModelRef.openAi("gpt-4.1-mini");
 
-// 2. Custom baseUrl (from env or config) + explicit credentialId
-String baseUrl = System.getenv("LLM_BASE_URL"); // e.g. https://api.deepseek.com/v1
-ModelRef custom = ModelRef.openAi("gpt-4.1-mini", baseUrl, "LLM_API_KEY")
-        .withProvider("deepseek"); // optional: sets provider tag only
+// 2. Custom vendor (DeepSeek): baseUrl and model name must match
+ModelRef deepseek = ModelRef.openAi("deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY")
+        .withProvider("deepseek"); // optional: observability tag only; never switches protocol or endpoint
+
+// 3. Keyless local Ollama / vLLM: explicitly clear credentialId
+ModelRef local = ModelRef.openAi("qwen3", "http://localhost:11434")
+        .withoutCredential()
+        .withProvider("ollama");
 ```
   </TabItem>
   <TabItem label="OpenAI (Responses)">
@@ -198,9 +202,8 @@ ModelRef custom = ModelRef.openAi("gpt-4.1-mini", baseUrl, "LLM_API_KEY")
 // 1. Official default: reads env var OPENAI_API_KEY
 ModelRef official = ModelRef.openAiResponses("gpt-4.1-mini");
 
-// 2. Custom baseUrl + credentialId
-String baseUrl = System.getenv("LLM_BASE_URL");
-ModelRef custom = ModelRef.openAiResponses("gpt-4.1-mini", baseUrl, "LLM_API_KEY")
+// 2. Custom gateway: pass a concrete baseUrl and a matching model name
+ModelRef custom = ModelRef.openAiResponses("gpt-4.1-mini", "https://gateway.example.com/v1", "GATEWAY_API_KEY")
         .withProvider("my-gateway"); // optional
 ```
   </TabItem>
@@ -209,10 +212,8 @@ ModelRef custom = ModelRef.openAiResponses("gpt-4.1-mini", baseUrl, "LLM_API_KEY
 // 1. Official default: reads env var ANTHROPIC_API_KEY
 ModelRef official = ModelRef.anthropic("claude-sonnet-4-5");
 
-// 2. Custom baseUrl + credentialId
-// DeepSeek also exposes Anthropic Messages protocol at https://api.deepseek.com/anthropic
-String baseUrl = System.getenv("LLM_BASE_URL");
-ModelRef custom = ModelRef.anthropic("claude-sonnet-4-5", baseUrl, "LLM_API_KEY")
+// 2. Custom vendor (DeepSeek Anthropic Messages protocol): model name must be deepseek-chat
+ModelRef custom = ModelRef.anthropic("deepseek-chat", "https://api.deepseek.com/anthropic", "DEEPSEEK_API_KEY")
         .withProvider("deepseek"); // optional
 ```
   </TabItem>
@@ -221,16 +222,15 @@ ModelRef custom = ModelRef.anthropic("claude-sonnet-4-5", baseUrl, "LLM_API_KEY"
 // 1. Official default: reads env var GEMINI_API_KEY
 ModelRef official = ModelRef.gemini("gemini-2.5-flash");
 
-// 2. Custom baseUrl + credentialId
-String baseUrl = System.getenv("LLM_BASE_URL");
-ModelRef custom = ModelRef.gemini("gemini-2.5-flash", baseUrl, "LLM_API_KEY")
+// 2. Custom gateway: pass a concrete baseUrl and a matching model name
+ModelRef custom = ModelRef.gemini("gemini-2.5-flash", "https://gateway.example.com", "GATEWAY_API_KEY")
         .withProvider("my-gateway"); // optional
 ```
   </TabItem>
 </Tabs>
 
 :::note[Vendors and gateways are NOT separate protocol types]
-DeepSeek (supports both OpenAI and Anthropic protocols), Qwen, Ollama, vLLM, OneAPI / LiteLLM, and internal gateways are **not** separate protocols or special `ModelRef` factories. Pick the matching wire protocol (`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini`) and pass its `baseUrl`; `.withProvider(...)` sets only the observability tag and never switches protocols. Custom origins default to `credentialId = null` (unless explicitly supplied) with conservative compatibility and capability defaults.
+DeepSeek (supports both OpenAI and Anthropic protocols), Qwen, Ollama, vLLM, OneAPI / LiteLLM, and internal gateways are **not** separate protocols or special `ModelRef` factories. Pick the matching wire protocol (`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini`) and pass its `baseUrl`; `.withProvider(...)` sets only the observability tag and never switches protocols. Custom origins default to `credentialId = null` (unless explicitly supplied) with conservative compatibility and capability defaults; keyless local services can chain `.withoutCredential()` to explicitly clear credential lookup, and opt into native capabilities only after verifying the gateway via `.withCapabilities(...)`.
 :::
 
 ## 4. Add Business Tools & Real-Time Streaming
@@ -275,11 +275,17 @@ public class StreamingOrderAgent {
     }
 
     public static void main(String[] args) throws Exception {
-        // Use ModelRef.openAi("gpt-4.1-mini") for official defaults, or pass baseUrl from env/config
+        // Official default: ModelRef.openAi("gpt-4.1-mini"); custom vendor/gateway reads both baseUrl and model name
         String baseUrl = System.getenv("LLM_BASE_URL");
-        ModelRef model = baseUrl == null || baseUrl.isBlank()
-                ? ModelRef.openAi("gpt-4.1-mini")
-                : ModelRef.openAi("gpt-4.1-mini", baseUrl, "LLM_API_KEY");
+        String modelName = System.getenv("LLM_MODEL");
+        ModelRef model;
+        if (baseUrl == null || baseUrl.isBlank()) {
+            model = ModelRef.openAi("gpt-4.1-mini");
+        } else if (modelName == null || modelName.isBlank()) {
+            throw new IllegalStateException("Set LLM_MODEL (e.g. deepseek-chat) whenever LLM_BASE_URL is set");
+        } else {
+            model = ModelRef.openAi(modelName, baseUrl, "LLM_API_KEY");
+        }
 
         // 1. App-wide shared AgentRuntime (create at startup, close at shutdown)
         try (AgentRuntime runtime = Ja.agent()
@@ -335,9 +341,9 @@ public class StreamingOrderAgent {
 | --- | --- | --- | --- |
 | 1 | Missing **`-parameters`** (and no `@JsonProperty`) | Tool Schema properties become `arg0`, `arg1`; model calls fail | Enable `-parameters` in Maven / Gradle / IDEA, or annotate `@JsonProperty("name")` |
 | 2 | Treating `run.events().onEvent(e -> ...)` as `AgentEvent` | Compilation error | Callback type is `SequencedEvent<AgentEvent>`—unwrap with **`sequenced.event()`** |
-| 3 | Creating `new AgentRuntime` per HTTP request | Leaks threads/pools, duplicates recovery scanners, spikes memory | Build **one shared `AgentRuntime`** at startup, `drain()` + `close()` on shutdown, call `runtime.openSession(sessionKey)` per request |
+| 3 | Creating `new AgentRuntime` per HTTP request | Leaks threads/pools, duplicates recovery scanners, spikes memory | Build **one shared `AgentRuntime`** at startup, call `drain(Duration.ofSeconds(10))` then `close()` on shutdown, call `runtime.openSession(sessionKey)` per request |
 | 4 | Passing plaintext API keys into `ModelRef` | Secret leak risk and broken env lookup | Pass only a **`credentialId`** (e.g. `"DEEPSEEK_API_KEY"`) resolved via `CredentialResolver` |
-| 5 | Calling `run.result().join()` before answering HITL suspensions | Deadlocks waiting for human approval | Poll `session.openSuspension(runId)` in a bounded loop (or via a separate approval endpoint) and call `submitSuspension(...)` first |
+| 5 | Calling `run.result().toCompletableFuture().join()` before answering HITL suspensions | Deadlocks waiting for human approval | Poll `session.openSuspension(runId)` in a bounded loop (or via a separate approval endpoint) and call `submitSuspension(...)` first |
 | 6 | Adding **Jackson 3** (`tools.jackson.core:*`) or vendor AI SDKs | Fails Maven Enforcer or creates dual-Jackson conflicts in Spring Boot 3.x | Stay on **Jackson 2.x** (Ja manages `2.19.4`); Ja has zero `com.openai:*` / `com.anthropic:*` dependencies |
 
 :::caution[Multi-Tenant Security Red Line]

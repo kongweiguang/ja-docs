@@ -97,7 +97,22 @@ Structured output reuses `JavaTypeSchemaGenerator` and enforces a closed root ob
 | `TOOL_FALLBACK` | Injects synthetic tool `ja_submit_output`; works on any tool-calling gateway |
 
 :::tip[Why do custom origins default to `TOOL_FALLBACK` under `AUTO`?]
-Third-party compatible gateways vary widely in `response_format: json_schema` support. Custom origins default to conservative capabilities so `AUTO` safely falls back to `TOOL_FALLBACK`. Call `.withCapabilities(ModelCapabilities.openAiOfficialDefaults())` once you verify native schema support.
+Third-party compatible gateways vary widely in `response_format: json_schema` support. Custom origins default to conservative capabilities so `AUTO` safely falls back to `TOOL_FALLBACK`.
+
+Once you verify native support, declare only the capabilities you actually validated instead of applying `ModelCapabilities.openAiOfficialDefaults()` (which also claims image/PDF, schema-with-tools, and named tool choice support):
+
+```java
+import io.github.kongweiguang.ja.ai.model.AttachmentLimits;
+import io.github.kongweiguang.ja.ai.model.MediaModality;
+import io.github.kongweiguang.ja.ai.model.ModelCapabilities;
+import io.github.kongweiguang.ja.ai.model.ModelRef;
+import java.util.Set;
+
+ModelCapabilities verifiedGateway = new ModelCapabilities(true, true, false, true, Set.of(MediaModality.TEXT), Set.of(), AttachmentLimits.defaults());
+ModelRef gatewayModel = ModelRef.openAi("deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY")
+        .withProvider("deepseek")
+        .withCapabilities(verifiedGateway);
+```
 :::
 
 ## 5. Self-Correction & Failure Handling

@@ -25,6 +25,13 @@ description: 使用 ja-agent-solon-starter 接入 Solon 4.1，包含显式 Props
     <version>4.1.1</version>
   </dependency>
 
+  <!-- 可选：使用 SkillsExtension / FileSystemSkillSource 等技能能力时引入 -->
+  <dependency>
+    <groupId>io.github.kongweiguang</groupId>
+    <artifactId>ja-agent-skills</artifactId>
+    <version>1.0.0</version>
+  </dependency>
+
   <!-- 可选：生产多节点 JDBC 持久化（配合 ja.agent.store.type: jdbc） -->
   <dependency>
     <groupId>io.github.kongweiguang</groupId>
@@ -45,11 +52,12 @@ ja:
     system-prompt: "你是一个严谨的后端业务助手。"
     max-turns: 16
     model:
-      provider: deepseek          # 可选；默认 null，由 api 推断
+      provider: deepseek          # 仅可观测性标签（可选；默认 null，由 api 推断）；绝不选择厂商端点或切换协议
       name: deepseek-chat
       api: openai-completions
-      base-url: ${JA_LLM_BASE_URL} # 例如 https://api.deepseek.com/v1；省略则使用官方默认基础地址
+      base-url: ${JA_LLM_BASE_URL} # 第三方厂商（如 DeepSeek）必填，例如 https://api.deepseek.com/v1；省略只会回落到官方默认地址
       credential-id: DEEPSEEK_API_KEY # 默认为 null（官方 HTTPS Origin 自动匹配发行方环境变量）
+      thinking-level: OFF         # OFF | MINIMAL | LOW | MEDIUM | HIGH
       temperature: 0.2
     store:
       type: jdbc                 # MEMORY | JSONL | JDBC
@@ -73,6 +81,10 @@ ja:
       heartbeat-interval: 15s
       max-timeout: 10m
 ```
+
+:::caution[第三方厂商必须显式配置 `base-url`]
+`ja.agent.model.provider` 仅是可观测性标签（默认 `null`，由 `api` 推断），绝不会选择厂商端点或切换协议。接入 DeepSeek 等第三方厂商时必须显式设置 `ja.agent.model.base-url`（例如 `https://api.deepseek.com/v1`）；只配置 `provider: deepseek` 与 `credential-id: DEEPSEEK_API_KEY` 却省略 `base-url` 会回落到官方默认端点并失败。旧的 `endpoint` 类模型属性已废弃，启动时会快速失败，请统一改用 `base-url`。
+:::
 
 ### 与 Spring Boot Starter 的细微差异对照
 
@@ -181,6 +193,8 @@ public class RunController {
 - **优雅关闭（LIFO）**：Solon 容器停止时，插件按后进先出顺序幂等关闭所有由 Starter 创建的资源（`AgentSseBridge` → `AgentRuntime` → `OkHttpTransport`）。
 
 ### 宿主自定义扩展配置示例
+
+使用下例前请在依赖中加入可选的 `io.github.kongweiguang:ja-agent-skills:1.0.0`（Solon Starter 本身不传递该扩展模块）：
 
 ```java
 import io.github.kongweiguang.ja.agent.skills.SkillsExtension;
