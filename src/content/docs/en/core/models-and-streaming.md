@@ -1,15 +1,125 @@
 ---
 title: Models & Streaming
-description: Five native streaming protocols, ModelEventSink, OkHttpTransportOptions, RetryDecision, and thoughtSignature replay.
+description: Master ja-ai's four native wire protocols plus Mock, ModelEventSink, OkHttpTransportOptions, RetryDecision, and PromptCachePolicy.
 ---
 
 <!-- @author kongweiguang -->
 
-`ja-ai` ships zero-vendor-SDK streaming adapters for **`openai-completions`**, **`openai-responses`**, **`anthropic-messages`**, **`google-gemini`**, and **`mock`** over OkHttp `4.12.0` and Jackson `2.19.4`.
+Ja converges all model wire communication in the standalone **`ja-ai`** module. It has zero dependency on `ja-agent-core` or vendor SDKs (Maven Enforcer explicitly bans `com.openai:*` and `com.anthropic:*`). You can embed it inside an Agent or use it standalone as a pure Java 21 streaming LLM client.
 
-- **`OkHttpTransportOptions.defaults()`**: `10s` connect / `120s` read / `30s` write / `null` call / `128` max requests / `64` per host / `16` idle / `5m` keep-alive.
-- **Custom `ModelProvider`**: Override the 3-arg **`stream(CompletionRequest, CancellationToken, ModelEventSink)`** so internal model events never drop behind bounded 256-item subscriber queues.
-- **`RetryPolicy.evaluate(RetryContext) -> RetryDecision`**: Honors `Retry-After`, `maxRetryAfterWait`, injected jitter, and remaining deadline.
-- **`GoogleGeminiProvider`**: Requires explicit terminal `finishReason`; premature EOF reports `C0200` (`PROTOCOL_ERROR`) rather than executing truncated tool calls.
-- **`ToolCall.thoughtSignature`**: Preserved for protocol replay without leaking to user SSE frames.
-- **`DefaultEventStream`**: Terminal signaling is decoupled from the 256-event history buffer so late subscribers do not falsely trigger `SlowSubscriberException`.
+## 1. Protocols & `ModelRef`
+
+Ja ships **four real wire protocols** plus the local `mock`; vendors and gateways are not separate protocol types:
+
+| `ModelApi` constant | Built-in provider class | Default endpoint | Scope |
+| --- | --- | --- | --- |
+| `openai-completions` | `OpenAiCompletionsProvider` | `https://api.openai.com/v1/chat/completions` | OpenAI Chat Completions and compatible vendors/gateways (e.g. DeepSeek, Qwen, Kimi, GLM, vLLM, Ollama) |
+| `openai-responses` | `OpenAiResponsesProvider` | `https://api.openai.com/v1/responses` | OpenAI Responses API (native reasoning and tool calls) |
+| `anthropic-messages` | `AnthropicMessagesProvider` | `https://api.anthropic.com/v1/messages` | Anthropic Claude (Extended Thinking and cache breakpoints) and compatible vendors/gateways |
+| `google-gemini` | `GoogleGeminiProvider` | `https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse` | Google Gemini native streaming protocol (requires explicit terminal `finishReason`; premature EOF reports `C0200`) |
+| `mock` | `MockModelProvider` | `http://localhost/mock` | Local zero-credential deterministic tests |
+
+```java
+import io.github.kongweiguang.ja.ai.model.ModelCapabilities;
+import io.github.kongweiguang.ja.ai.model.ModelRef;
+
+// All four real protocols share symmetric factories: official default / custom baseUrl / baseUrl + credentialId
+ModelRef gpt = ModelRef.openAi("gpt-4.1-mini");
+ModelRef gptResponses = ModelRef.openAiResponses("gpt-4.1");
+ModelRef claude = ModelRef.anthropic("claude-sonnet-4-5");
+ModelRef gemini = ModelRef.gemini("gemini-2.5-flash");
+
+// Custom vendors/gateways just pick the matching protocol and pass baseUrl (with optional credentialId and provider id)
+String baseUrl = System.getenv("LLM_BASE_URL");
+ModelRef deepseekOpenAi = ModelRef.openAi("deepseek-chat", baseUrl, "DEEPSEEK_API_KEY")
+        .withProvider("deepseek");
+ModelRef deepseekAnthropic = ModelRef.anthropic(
+                "deepseek-chat", "https://api.deepseek.com/anthropic", "DEEPSEEK_API_KEY")
+        .withProvider("deepseek");
+ModelRef customVision = deepseekOpenAi.withCapabilities(ModelCapabilities.conservative());
+```
+
+:::tip[Origin-aware compatibility and capability defaults]
+All four real protocols share origin-aware defaults: official HTTPS origins get the default env key ID (`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`), `CompatibilityProfile.standard()`, and official `ModelCapabilities`; custom origins get `credentialId = null` (unless explicitly supplied), `CompatibilityProfile.conservative()`, and `ModelCapabilities.conservative()`. Conservative capabilities ensure structured output safely falls back to `TOOL_FALLBACK` until you explicitly opt in with `.withCapabilities(...)`.
+
+Endpoints are resolved uniformly by `ModelRouteSupport.resolveEndpoint(api, model, baseOrEndpoint)`: missing input uses the official default; a versioned base appends the resource path; a bare origin or arbitrary prefix appends the default version prefix and resource path; an already-complete endpoint is kept as-is (idempotent); conflicting suffixes fail fast. `.withEndpoint(URI)` clears `credentialId` and recomputes compatibility/capabilities when the origin or userinfo changes.
+:::
+
+## 2. Credential Resolution (`CredentialResolver`)
+
+`ModelRef` holds only a `credentialId`; the runtime resolves the secret dynamically via `CredentialResolver` right before sending a request:
+
+```java
+import io.github.kongweiguang.ja.ai.spi.CredentialResolver;
+import io.github.kongweiguang.ja.ai.spi.Credentials;
+import java.util.Optional;
+
+CredentialResolver vaultFirst = Credentials.composite(
+        credentialId -> Optional.ofNullable(mySecretVault.getSecret(credentialId)),
+        Credentials.fromEnvironment());
+```
+
+:::caution[Security Red Line]
+HTTP 401/403 response bodies are discarded directly by the transport layer, and logs/event serializers recursively redact secrets via `SensitiveDataSanitizer`. Never hardcode plaintext API keys in source code or `ModelRef`.
+:::
+
+## 3. Retry Decisions (`RetryDecision`) & Failover Routing
+
+Ja 1.0 ships an enhanced **`RetryPolicy.evaluate(RetryContext) -> RetryDecision`** SPI that honors server `Retry-After` headers, caps `maxRetryAfterWait`, supports injectable jitter, and stays strictly inside the remaining `deadline`:
+
+```java
+import io.github.kongweiguang.ja.ai.spi.RetryPolicy;
+import java.time.Duration;
+
+RetryPolicy retry = RetryPolicy.exponential(3, Duration.ofMillis(300), Duration.ofSeconds(10));
+```
+
+When `candidateModels` are configured on a `RunProfile`, `FallbackModelRouter` fails over to the next candidate on retryable errors (`RATE_LIMITED` / `NETWORK_TIMEOUT` / `PROVIDER_NOT_FOUND` / retryable 5xx `PROVIDER_ERROR`) as long as **zero visible output has been emitted (`visibleOutputEmitted == false`)**, emitting `AgentEvent.DraftReset` if draft rollback is allowed.
+
+## 4. `OkHttpTransportOptions` & Custom Transport
+
+`ja-ai` uses **OkHttp 4.12.0** (`OkHttpTransport`) configured through **`OkHttpTransportOptions.defaults()`**:
+
+| Option | Default | Spring / Solon Property |
+| --- | --- | --- |
+| `connectTimeout` | `10s` | `ja.agent.http.connect-timeout` |
+| `readTimeout` | `120s` | `ja.agent.http.read-timeout` |
+| `writeTimeout` | `30s` | `ja.agent.http.write-timeout` |
+| `callTimeout` | `null` (unbounded) | `ja.agent.http.call-timeout` |
+| `maxRequests` | `128` | `ja.agent.http.max-requests` |
+| `maxRequestsPerHost` | `64` | `ja.agent.http.max-requests-per-host` |
+| `maxIdleConnections` | `16` | `ja.agent.http.max-idle-connections` |
+| `keepAliveDuration` | `5m` | `ja.agent.http.keep-alive-duration` |
+
+```java
+import io.github.kongweiguang.ja.ai.http.OkHttpTransport;
+import io.github.kongweiguang.ja.ai.http.OkHttpTransportOptions;
+
+OkHttpTransportOptions opts = OkHttpTransportOptions.defaults();
+try (OkHttpTransport transport = new OkHttpTransport(opts)) {
+    // Close explicitly when done; note HttpTransport itself does not extend AutoCloseable
+}
+```
+
+## 5. Custom `ModelProvider` & `ModelEventSink`
+
+When implementing a custom `ModelProvider` for an internal LLM gateway, **always override the 3-argument overload**:
+
+```java
+@Override
+public EventStream<AssistantMessageEvent, AssistantMessage> stream(
+        CompletionRequest request,
+        CancellationToken cancellation,
+        ModelEventSink eventSink) {
+    // Send internal model lifecycle events directly to eventSink so they never drop behind the 256-item subscriber buffer
+}
+```
+
+The 2-arg `stream(request, cancel)` default method delegates with `ModelEventSink.noop()`.
+
+## 6. Protocol Replay Details: `thoughtSignature` & `EventStream`
+
+- **Nullable `ToolCall.thoughtSignature`**: carries provider reasoning signatures across turns for Gemini / Responses replay; automatically stripped from user-facing SSE payloads to avoid leaks and wasted bandwidth.
+- **Decoupled terminal signal**: `DefaultEventStream` decouples terminal completion from the 256-entry history buffer so late subscribers never falsely hit `SlowSubscriberException`.
+- **Prompt caching (`PromptCachePolicy`)**: supports `off()` / `auto()` / `ephemeral()` / `extended()`.
+- **Cooperative cancellation (`CancellationToken`)**: every HTTP/SSE, tool, and summary call accepts an explicit `CancellationToken` integrated with `RunBudget.deadline` / `maxActiveDuration` for immediate interruption during `CALL_MODEL` and compaction.

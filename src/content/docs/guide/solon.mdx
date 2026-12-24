@@ -36,7 +36,7 @@ description: 使用 ja-agent-solon-starter 接入 Solon 4.1，包含显式 Props
 
 ## 2. 配置 `app.yml`
 
-Solon Starter 通过 `JaAgentProperties.bind(Props)` 做显式属性绑定，同时兼容 **kebab-case**（如 `max-turns`）与 **camelCase**（如 `maxTurns`），支持时长简写（`ms` / `s` / `m` / `h` / `d` 以及 ISO-8601 `PT...`）和逗号分隔列表，完整支持 `store.type=jdbc`、`store.auto-install-schema`、`model.temperature`、`http.*`、`pending-queue.*`、`budget.cost-policy`、`sse.max-timeout` 与三态 `auto-recovery`：
+Solon Starter 通过 `JaAgentProperties.bind(Props)` 做显式属性绑定，同时兼容 **kebab-case**（如 `max-turns`）与 **camelCase**（如 `maxTurns`），支持时长简写（`ms` / `s` / `m` / `h` / `d` 以及 ISO-8601 `PT...`）和逗号分隔列表，完整支持 `store.type=jdbc`、`store.auto-install-schema`、`model.base-url`、`model.temperature`、`http.*`、`pending-queue.*`、`budget.cost-policy`、`sse.max-timeout` 与三态 `auto-recovery`：
 
 ```yaml
 ja:
@@ -45,11 +45,11 @@ ja:
     system-prompt: "你是一个严谨的后端业务助手。"
     max-turns: 16
     model:
-      provider: deepseek
+      provider: deepseek          # 可选；默认 null，由 api 推断
       name: deepseek-chat
       api: openai-completions
-      endpoint: https://api.deepseek.com/v1/chat/completions
-      credential-id: DEEPSEEK_API_KEY # 默认为 null（官方端点由 ModelRouteResolver 自动匹配）
+      base-url: ${JA_LLM_BASE_URL} # 例如 https://api.deepseek.com/v1；省略则使用官方默认基础地址
+      credential-id: DEEPSEEK_API_KEY # 默认为 null（官方 HTTPS Origin 自动匹配发行方环境变量）
       temperature: 0.2
     store:
       type: jdbc                 # MEMORY | JSONL | JDBC
@@ -76,12 +76,11 @@ ja:
 
 ### 与 Spring Boot Starter 的细微差异对照
 
-绝大部分配置项与 Spring Boot Starter 完全一致，以下是 Solon 版的 4 处细节差异：
+绝大部分配置项与 Spring Boot Starter 完全一致，以下是 Solon 版的 3 处细节差异：
 
 | 差异点 | Spring Boot Starter | Solon Starter |
 | --- | --- | --- |
 | `ja.agent.compaction.output-reserve-tokens` 默认值 | `8192` | `4096` |
-| `ja.agent.observability.allowed-providers` 默认值 | `openai, anthropic, mock` | `openai, anthropic, google, mock` |
 | `ja.agent.prompt-cache.cache-*` 未配置时行为 | 原始 `boolean` 默认 `false` | 包装 `Boolean` 默认 `null`，自动继承 `mode` 预设 |
 | `SseEmitter` 类型 | `org.springframework.web.servlet.mvc.method.annotation.SseEmitter` | `org.noear.solon.web.sse.SseEmitter` |
 

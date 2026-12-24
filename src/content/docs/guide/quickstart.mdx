@@ -1,6 +1,6 @@
 ---
 title: 快速开始
-description: 5 分钟从零引入 Ja 1.0，跑通 Mock、真实大模型、@JaTool、流式事件与幂等持久化会话。
+description: 5 分钟从零引入 Ja 1.0，理解 -parameters 编译参数、避开新手常见坑，并跑通 Mock、真实大模型、@JaTool、流式事件与幂等持久化会话。
 ---
 
 {/* @author kongweiguang */}
@@ -8,28 +8,48 @@ description: 5 分钟从零引入 Ja 1.0，跑通 Mock、真实大模型、@JaTo
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
 本页带你从零引入 Ja 1.0，在 5 分钟内跑通：
-1. 零凭据 Mock 最小运行；
-2. 接入真实大模型（OpenAI / DeepSeek / Anthropic / Gemini）；
-3. 注册 `@JaTool` 业务工具并消费实时流式事件；
-4. 开启多租户持久化会话与幂等保护。
+1. 正确配置 JDK 21 与 **`-parameters`** 编译参数（新手最容易漏掉的一步）；
+2. 零凭据 Mock 最小运行；
+3. 接入真实大模型（4 种原生线协议：OpenAI Chat Completions / OpenAI Responses / Anthropic Messages / Google Gemini）；
+4. 注册 `@JaTool` 业务工具并消费实时流式事件；
+5. 开启多租户持久化会话与幂等保护，并速查新手最常踩的 6 个坑。
 
 ## 前置要求
 
-- **JDK 21+**（无需 `--enable-preview`）
-- **务必开启 `-parameters` 编译参数**：Ja 通过反射读取编译后保留的 Java 参数名来自动生成 `@JaTool` 的 JSON Schema 字段名。
+- **JDK 21+**（编译 `--release 21`，无需 `--enable-preview`）
+- **日志实现**：核心库仅依赖 `slf4j-api`，应用端需引入 `logback-classic` 等 SLF4J 绑定。
+- **务必开启 `-parameters` 编译参数**
+
+### 什么是 `-parameters`？为什么 `@JaTool` 需要它？
+
+`-parameters` 是 Java 编译器（`javac`）的一个**编译选项**（与代码注释无关）。它告诉编译器把方法参数名写入 `.class` 字节码中：
+
+- **未开启 `-parameters`（JDK 默认行为）**：编译后会擦除方法参数名，Ja 通过反射调用 `parameter.getName()` 时拿到的不是 `orderId` 或 `city`，而是毫无语义的 `arg0`、`arg1`。发给大模型的 JSON Schema 会变成 `{"arg0": ...}`，模型根本不知道该传什么值。
+- **开启 `-parameters` 后**：字节码会保留真实的 `orderId`、`city`，因此 `@JaParam` **不需要重复手写 `name` 属性**，只需写 `description` 和 `required` 即可。
+
+> **Spring Boot 3.x 用户说明**：如果你的项目直接继承了 `spring-boot-starter-parent`（Spring Boot 3.x），它**默认已经开启了 `-parameters`**，无需额外配置。但如果是**纯 Java Maven 项目、Solon 项目、Gradle 项目**，或在 IDE 中直接编译运行，请按下方对应方式显式开启。
 
 <Tabs>
   <TabItem label="Maven">
 ```xml
-<plugin>
-  <groupId>org.apache.maven.plugins</groupId>
-  <artifactId>maven-compiler-plugin</artifactId>
-  <version>3.13.0</version>
-  <configuration>
-    <release>21</release>
-    <parameters>true</parameters>
-  </configuration>
-</plugin>
+<properties>
+  <maven.compiler.release>21</maven.compiler.release>
+  <maven.compiler.parameters>true</maven.compiler.parameters>
+</properties>
+
+<build>
+  <plugins>
+    <plugin>
+      <groupId>org.apache.maven.plugins</groupId>
+      <artifactId>maven-compiler-plugin</artifactId>
+      <version>3.13.0</version>
+      <configuration>
+        <release>21</release>
+        <parameters>true</parameters>
+      </configuration>
+    </plugin>
+  </plugins>
+</build>
 ```
   </TabItem>
   <TabItem label="Gradle (Kotlin DSL)">
@@ -40,7 +60,29 @@ tasks.withType<JavaCompile>().configureEach {
 }
 ```
   </TabItem>
+  <TabItem label="Gradle (Groovy DSL)">
+```groovy
+tasks.withType(JavaCompile).configureEach {
+    options.release = 21
+    options.compilerArgs << '-parameters'
+}
+```
+  </TabItem>
+  <TabItem label="IntelliJ IDEA">
+```text
+Maven / Gradle 项目在 IDEA 中点击 Reload/Sync 后会自动同步 -parameters。
+若是纯手动模块或直接跑测试未生效，请手动配置：
+Settings -> Build, Execution, Deployment -> Compiler -> Java Compiler
+-> Additional command line parameters -> 填入: -parameters
+修改后执行 Build -> Rebuild Project 重新编译。
+```
+  </TabItem>
 </Tabs>
+
+:::tip[如果暂时无法开启 `-parameters` 怎么办？]
+可以在 `@JaTool` 方法的参数上显式标注 Jackson 的 `@JsonProperty("orderId")`，Ja 会优先使用 `@JsonProperty` 指定的名称（不依赖 `parameter.getName()`）。详见 [工具、中间件与安全守卫](/core/tools-and-guardrails)。
+另外，Java `Record` 的组件名由语言规范强制写入字节码，不依赖 `-parameters`；但**工具方法最外层的参数名**依然受 `-parameters` 影响。
+:::
 
 ## 1. 引入依赖
 
@@ -135,45 +177,61 @@ String answer = Ja.quickChat(ModelRef.mock("quickstart"), "用一句话介绍 Ja
 
 ## 3. 接入真实大模型
 
-`ModelRef` 只声明模型协议、端点和**凭据标识（`credentialId`）**，**绝不保存明文 API Key**。运行时默认通过 `Credentials.fromEnvironment()` 从对应环境变量读取密钥。
+`ModelRef` 只声明模型协议、基础地址（`baseUrl`）和**凭据标识（`credentialId`）**，**绝不保存明文 API Key**。运行时默认通过 `Credentials.fromEnvironment()` 从对应环境变量读取密钥。
+
+4 种真实线路协议共享完全对称的工厂方法：`ModelRef.openAi(model)` / `openAiResponses(model)` / `anthropic(model)` / `gemini(model)` 使用官方默认端点；第 2 个参数可传入 `baseUrl`（`String` 或 `URI`），第 3 个参数可显式指定 `credentialId`。`baseUrl` 可以是版本化前缀（如 `https://api.deepseek.com/v1`）、裸 Origin 或任意前缀，也可以是已经完整的端点，统一由 `ModelRouteSupport.resolveEndpoint(api, model, baseOrEndpoint)` 规范化。
 
 <Tabs>
-  <TabItem label="OpenAI (Completions)">
+  <TabItem label="OpenAI (Chat Completions)">
 ```java
-// 需设置环境变量: OPENAI_API_KEY
-ModelRef model = ModelRef.openAi("gpt-4.1-mini");
+// 1. 官方默认：读取环境变量 OPENAI_API_KEY
+ModelRef official = ModelRef.openAi("gpt-4.1-mini");
+
+// 2. 自定义 baseUrl（从环境变量或配置读取）+ 显式 credentialId
+String baseUrl = System.getenv("LLM_BASE_URL"); // 例如 https://api.deepseek.com/v1
+ModelRef custom = ModelRef.openAi("gpt-4.1-mini", baseUrl, "LLM_API_KEY")
+        .withProvider("deepseek"); // 可选：仅修改 provider 标识
 ```
   </TabItem>
   <TabItem label="OpenAI (Responses)">
 ```java
-// 需设置环境变量: OPENAI_API_KEY
-ModelRef model = ModelRef.openAiResponses("gpt-4.1-mini");
+// 1. 官方默认：读取环境变量 OPENAI_API_KEY
+ModelRef official = ModelRef.openAiResponses("gpt-4.1-mini");
+
+// 2. 自定义 baseUrl + credentialId
+String baseUrl = System.getenv("LLM_BASE_URL");
+ModelRef custom = ModelRef.openAiResponses("gpt-4.1-mini", baseUrl, "LLM_API_KEY")
+        .withProvider("my-gateway"); // 可选
 ```
   </TabItem>
-  <TabItem label="DeepSeek / 兼容网关">
+  <TabItem label="Anthropic (Messages)">
 ```java
-// 需设置环境变量: DEEPSEEK_API_KEY
-// baseUrl 传入 "/v1" 时会自动补齐 "/chat/completions"
-ModelRef model = ModelRef.openAiCompatible(
-        "deepseek",
-        "deepseek-chat",
-        "https://api.deepseek.com/v1",
-        "DEEPSEEK_API_KEY");
-```
-  </TabItem>
-  <TabItem label="Anthropic (Claude)">
-```java
-// 需设置环境变量: ANTHROPIC_API_KEY
-ModelRef model = ModelRef.anthropic("claude-sonnet-4-5");
+// 1. 官方默认：读取环境变量 ANTHROPIC_API_KEY
+ModelRef official = ModelRef.anthropic("claude-sonnet-4-5");
+
+// 2. 自定义 baseUrl + credentialId
+// DeepSeek 也提供 Anthropic Messages 协议，传入 https://api.deepseek.com/anthropic 即可
+String baseUrl = System.getenv("LLM_BASE_URL");
+ModelRef custom = ModelRef.anthropic("claude-sonnet-4-5", baseUrl, "LLM_API_KEY")
+        .withProvider("deepseek"); // 可选
 ```
   </TabItem>
   <TabItem label="Google Gemini">
 ```java
-// 需设置环境变量: GEMINI_API_KEY
-ModelRef model = ModelRef.gemini("gemini-2.5-flash");
+// 1. 官方默认：读取环境变量 GEMINI_API_KEY
+ModelRef official = ModelRef.gemini("gemini-2.5-flash");
+
+// 2. 自定义 baseUrl + credentialId
+String baseUrl = System.getenv("LLM_BASE_URL");
+ModelRef custom = ModelRef.gemini("gemini-2.5-flash", baseUrl, "LLM_API_KEY")
+        .withProvider("my-gateway"); // 可选
 ```
   </TabItem>
 </Tabs>
+
+:::note[厂商与网关不是独立协议类型]
+DeepSeek（同时支持 OpenAI 与 Anthropic 协议）、通义千问、Ollama、vLLM、OneAPI / LiteLLM 以及企业内部网关都**不是**单独的协议或特殊的 `ModelRef` 工厂。只需选择与之匹配的协议（`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini`），再配置对应的 `baseUrl` 即可；`.withProvider(...)` 仅用于设置可观测性使用的 provider 标识，不会切换协议。自定义 Origin 未显式传入 `credentialId` 时默认为 `null`，并自动采用保守的兼容与能力声明。
+:::
 
 ## 4. 添加业务工具与实时流式输出
 
@@ -217,8 +275,11 @@ public class StreamingOrderAgent {
     }
 
     public static void main(String[] args) throws Exception {
-        ModelRef model = ModelRef.openAiCompatible(
-                "deepseek", "deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY");
+        // 官方默认可写 ModelRef.openAi("gpt-4.1-mini")；自定义网关/厂商从环境变量或配置读取 baseUrl
+        String baseUrl = System.getenv("LLM_BASE_URL");
+        ModelRef model = baseUrl == null || baseUrl.isBlank()
+                ? ModelRef.openAi("gpt-4.1-mini")
+                : ModelRef.openAi("gpt-4.1-mini", baseUrl, "LLM_API_KEY");
 
         // 1. 应用级共享 AgentRuntime（启动创建、关闭销毁）
         try (AgentRuntime runtime = Ja.agent()
@@ -268,22 +329,35 @@ public class StreamingOrderAgent {
 }
 ```
 
-:::caution[两个最常见的入门注意点]
-1. **`run.events().onEvent(...)` 接收的是 `SequencedEvent<AgentEvent>`**，需要调用 `sequenced.event()` 取出具体事件再做 `switch` 匹配。
-2. **不要把 `SessionKey` 的构建交给客户端透传参数**：务必先在服务端鉴权，再由可信的 `tenantId` 和 `userId` 拼装 `SessionKey`。
+## 5. 新手最容易踩的 6 个坑（避坑速查）
+
+| # | 常见误区 | 实际后果 | 正确做法 |
+| --- | --- | --- | --- |
+| 1 | 忘开 **`-parameters`**（也没写 `@JsonProperty`） | 工具 Schema 字段名变成 `arg0`、`arg1`，模型传参错乱或调用失败 | 在 Maven / Gradle / IDEA 开启 `-parameters`，或参数前加 `@JsonProperty("参数名")` |
+| 2 | `run.events().onEvent(e -> ...)` 直接当 `AgentEvent` 匹配 | 编译报错 | 回调类型是 `SequencedEvent<AgentEvent>`，先调用 **`sequenced.event()`** 解包 |
+| 3 | 每个 HTTP 请求都 `new AgentRuntime` | 线程/连接池泄漏、恢复扫描器重复启动、内存暴涨 | 应用启动时建**单例 `AgentRuntime`**，停机时 `drain()` 再 `close()`，请求内只调用 `runtime.openSession(sessionKey)` |
+| 4 | 把明文 API Key 直接传给 `ModelRef` | 密钥泄漏风险，且无法匹配环境变量 | `ModelRef` 只传 **`credentialId`**（如 `"DEEPSEEK_API_KEY"`），由 `CredentialResolver`（默认读环境变量）解析 |
+| 5 | 工具命中审批挂起后直接调用 `run.result().join()` | 程序永久卡死等待人工响应 | 先通过有界循环轮询 `session.openSuspension(runId)`（或独立审批接口）提交 `submitSuspension(...)`，再取最终结果 |
+| 6 | 引入 **Jackson 3**（`tools.jackson.core:*`）或厂商 AI SDK | Maven Enforcer 构建直接失败，或 Spring Boot 3.x 双 Jackson 冲突 | 保持使用 **Jackson 2.x**（Ja 托管 `2.19.4`）；Ja 不依赖 `com.openai:*` / `com.anthropic:*` |
+
+:::caution[多租户安全红线]
+不要直接信任前端传入的 `tenantId` 或 `sessionId`。务必先在服务端完成登录与归属鉴权，再构造 `new SessionKey(tenantId, userId, sessionId)`。
 :::
 
-## 5. 按需演进你的应用
+## 6. 按需演进你的应用
 
 跑通最小示例后，你可以按下面路径逐步叠加能力，而无需推翻既有代码：
 
 | 演进需求 | 对应文档 |
 | --- | --- |
+| 写对象参数工具（`Record` vs POJO）、返回值、守卫与中间件 | [工具、中间件与安全守卫](/core/tools-and-guardrails) |
 | 接入 Spring Boot / Solon 自动装配与前端可重连 SSE | [Spring Boot 集成](/guide/spring-boot) · [Solon 集成](/guide/solon) |
 | 直接抄作业：退款审批、多租户 SaaS、前端 SSE 重连 | [端到端实战 Cookbook](/guide/cookbook) |
 | 让 AI 编程助手准确生成 Ja 1.0 代码 | [AI 编程 Skill](/guide/ai-skill) |
 | 高危工具先人工审批，或让 Agent 主动向用户发起表单提问 | [HITL 审批与交互提问](/core/hitl-approval) |
 | 把推理输出直接解码为强类型 Java Record | [强类型结构化输出](/core/structured-output) |
+| 编写 `SKILL.md` 与多租户数据库技能库 | [Skills 与 JDBC 技能库](/integrations/skills) |
 | 多节点共享数据库持久化、崩溃自动恢复与 `OUTCOME_UNKNOWN` 核对 | [持久化状态机与崩溃恢复](/core/durability-and-recovery) · [JDBC 持久化](/integrations/jdbc-store) |
+| 了解依赖边界与为什么锁定 Jackson 2 | [模块矩阵与依赖基线](/reference/modules-and-deps) |
 | 排查错误码与重试/对账策略 | [错误码与排障手册](/reference/error-codes) |
 | 编写无需 API Key 的确定性单元与契约测试 | [确定性测试与 Testkit](/reference/testing-and-testkit) |

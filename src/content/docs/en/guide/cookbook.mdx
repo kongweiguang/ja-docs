@@ -1,25 +1,290 @@
 ---
 title: End-to-End Cookbook
-description: Copy-pasteable Ja 1.0 recipes for HITL refund approval with structured output, multi-tenant SaaS wiring, and TypeScript SSE reconnect.
+description: 3 copy-ready production recipes for Ja 1.0—refund approval with structured resolution, multi-tenant SaaS assistant, and TypeScript reconnectable SSE client.
 ---
 
 {/* @author kongweiguang */}
 
-See the full Chinese cookbook for extended commentary: [Cookbook (ZH)](/guide/cookbook).
+This page provides 3 complete, API-verified end-to-end recipes covering the most common backend microservice patterns in Ja 1.0.
 
-## Recipe 1: Refund HITL Approval + Guardrail + Structured `RefundResolution`
+## Recipe 1: Order Refund Approval Flow + Guardrail + Typed Resolution
 
-Register `OutputContract` on `AgentRuntime.Builder.outputContract(contract)` if runs may recover across restarts, enforce business rules in `ToolGuardrail`, and poll `session.openSuspension(run.runId())` inside a bounded, terminal-aware loop matching `item.request() instanceof ApprovalRequest`.
+**Scenario**: A support agent queries an order, suspends for human approval when amount `> 500`, denies outright above `10,000`, and returns a typed Java Record `RefundResolution` for downstream ticket storage.
 
-## Recipe 2: Multi-Tenant SaaS (Spring Boot + JDBC + Scoped Skills + 37 Metrics)
+```java
+import io.github.kongweiguang.ja.agent.AgentRuntime;
+import io.github.kongweiguang.ja.agent.AgentSession;
+import io.github.kongweiguang.ja.agent.Ja;
+import io.github.kongweiguang.ja.agent.middleware.GuardrailDecision;
+import io.github.kongweiguang.ja.agent.middleware.ToolGuardrail;
+import io.github.kongweiguang.ja.agent.output.OutputContract;
+import io.github.kongweiguang.ja.agent.output.OutputContracts;
+import io.github.kongweiguang.ja.agent.run.AgentResult;
+import io.github.kongweiguang.ja.agent.run.AgentRun;
+import io.github.kongweiguang.ja.agent.run.RunRequest;
+import io.github.kongweiguang.ja.agent.session.SessionKey;
+import io.github.kongweiguang.ja.agent.suspension.ApprovalAnswer;
+import io.github.kongweiguang.ja.agent.suspension.ApprovalRequest;
+import io.github.kongweiguang.ja.agent.suspension.ItemState;
+import io.github.kongweiguang.ja.agent.suspension.SuspensionBatch;
+import io.github.kongweiguang.ja.agent.suspension.SuspensionItem;
+import io.github.kongweiguang.ja.agent.suspension.SuspensionState;
+import io.github.kongweiguang.ja.agent.suspension.SuspensionSubmission;
+import io.github.kongweiguang.ja.agent.tool.JaParam;
+import io.github.kongweiguang.ja.agent.tool.JaTool;
+import io.github.kongweiguang.ja.agent.tool.ReplayPolicy;
+import io.github.kongweiguang.ja.agent.tool.ToolCallContext;
+import io.github.kongweiguang.ja.ai.json.JsonObject;
+import io.github.kongweiguang.ja.ai.model.ModelRef;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
-- Configure `ja.agent.store.type: jdbc` with `auto-install-schema: false` and call `JdbcAgentSchema.verify(dataSource)` at startup.
-- Use `SkillsExtension.scoped(sessionKey -> ...)` backed by `JdbcSkillSource(dataSource, SkillScope.forTenant(tenantId))`.
-- Wire **both** `.middleware(observability)` and `.operationalMetrics(observability.metrics())` alongside `.traceBridge(JaObservability.otelTraceBridge())`.
+public class RefundApprovalCookbook {
 
-## Recipe 3: Reconnectable SSE Client (TypeScript)
+    public record RefundResolution(
+            @JaParam(description = "Order ID") String orderId,
+            @JaParam(description = "Final status: REFUNDED | DENIED | PENDING") String status,
+            @JaParam(description = "Resolution summary") String summary) {}
 
-1. Generate one stable `operationKey` per user submission and call `POST /runs` (on `C0409`, reconcile with the **same** `operationKey`).
-2. Connect to `GET /runs/{runId}/events?sessionId=...` with header `Last-Event-ID: <journalCursor:streamEpoch:liveSequence>`.
-3. On `event: stream.gap`, fetch a fresh run snapshot from your backend to resync UI state.
-4. On network drop, reconnect with the latest `Last-Event-ID` — background runs keep executing untouched.
+    public static class RefundTools {
+        @JaTool(name = "query_order", description = "Look up order status", readOnly = true, replayPolicy = ReplayPolicy.SAFE)
+        public String queryOrder(@JaParam(description = "Order ID") String orderId, ToolCallContext ctx) {
+            return "tenant=" + ctx.sessionKey().tenantId() + ", order=" + orderId + ", status=PAID, amount=680.00";
+        }
+
+        @JaTool(name = "refund_order", description = "Initiate order refund", requiresApproval = true, replayPolicy = ReplayPolicy.NEVER)
+        public String refundOrder(
+                @JaParam(description = "Order ID") String orderId,
+                @JaParam(description = "Refund amount") BigDecimal amount) {
+            return "REFUNDED " + orderId + " amount=" + amount;
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        // 1. Risk guardrail: deny above limit, suspend with redacted summary above threshold
+        ToolGuardrail riskGuardrail = (ctx, tool, arguments) -> {
+            if (!"refund_order".equals(tool.definition().name())) {
+                return new GuardrailDecision.Allow();
+            }
+            BigDecimal amount = arguments.getNumber("amount")
+                    .map(n -> new BigDecimal(n.toString()))
+                    .orElse(BigDecimal.ZERO);
+            if (amount.compareTo(new BigDecimal("10000")) > 0) {
+                return new GuardrailDecision.Deny("Automatic refund limit is 10,000; route to offline review");
+            }
+            if (amount.compareTo(new BigDecimal("500")) > 0) {
+                JsonObject summary = JsonObject.builder()
+                        .put("tenantId", ctx.sessionKey().tenantId())
+                        .put("orderId", arguments.getString("orderId").orElse(""))
+                        .put("amount", amount)
+                        .build();
+                return new GuardrailDecision.AskApproval("Large refund requires finance review", summary);
+            }
+            return new GuardrailDecision.Allow();
+        };
+
+        // 2. Register output contract on Runtime so cross-process/restart recovery can resolve it
+        OutputContract<RefundResolution> contract =
+                OutputContracts.forRecord("refund_resolution_v1", RefundResolution.class);
+
+        try (AgentRuntime runtime = Ja.agent()
+                .model(ModelRef.openAi("gpt-4.1-mini"))
+                .toolsFromObject(new RefundTools())
+                .guardrail(riskGuardrail)
+                .outputContract(contract)
+                .build()) {
+
+            AgentSession session = runtime.openSession(new SessionKey("tenant-acme", "user-42", "ticket-9001"));
+            AgentRun<RefundResolution> run = session.start(RunRequest.<RefundResolution>builder()
+                    .text("Refund order ORD-1024 for 680 and return the structured resolution.")
+                    .operationKey("refund-ticket-9001")
+                    .output(contract)
+                    .build());
+
+            // 3. Bounded, terminal-aware approval loop (in prod, a separate HTTP endpoint submits decisions)
+            CompletableFuture<AgentResult<RefundResolution>> future = run.result().toCompletableFuture();
+            Instant deadline = Instant.now().plus(Duration.ofMinutes(2));
+            while (!future.isDone() && !run.state().isTerminal()) {
+                if (!Instant.now().isBefore(deadline)) {
+                    run.abort("Approval wait timeout");
+                    throw new TimeoutException("Timed out waiting for approval: " + run.runId());
+                }
+                Optional<SuspensionBatch> open = session.openSuspension(run.runId());
+                if (open.isPresent() && open.get().state() == SuspensionState.OPEN) {
+                    SuspensionBatch batch = open.get();
+                    long rev = batch.revision();
+                    for (SuspensionItem item : batch.items()) {
+                        if (item.state() == ItemState.PENDING && item.request() instanceof ApprovalRequest req) {
+                            var res = session.submitSuspension(run.runId(), batch.batchId(),
+                                    new SuspensionSubmission(
+                                            item.itemId(), rev, "approve-" + item.itemId(), "finance-alice",
+                                            new ApprovalAnswer(true, "Verified evidence; approved " + req.toolName())));
+                            rev = res.batch().revision();
+                        }
+                    }
+                } else {
+                    Thread.sleep(50L);
+                }
+            }
+
+            long remainMs = Math.max(1L, Duration.between(Instant.now(), deadline).toMillis());
+            AgentResult<RefundResolution> result = future.get(remainMs, TimeUnit.MILLISECONDS);
+            if (result.isSuccess()) {
+                RefundResolution resolution = result.value();
+                System.out.println(resolution.status() + " -> " + resolution.summary());
+            }
+        }
+    }
+}
+```
+
+## Recipe 2: Multi-Tenant SaaS Assistant (Spring Boot + JDBC + Scoped Skills + 37 Metrics)
+
+**Scenario**: Each tenant stores private skills in `ja_skill`. `SkillsExtension.scoped(...)` strictly isolates both prompts and `read_skill` reads per tenant, while all 37 Micrometer metrics and W3C trace propagation are wired cleanly.
+
+```java
+import io.github.kongweiguang.ja.agent.observability.JaObservability;
+import io.github.kongweiguang.ja.agent.observability.JaObservabilityOptions;
+import io.github.kongweiguang.ja.agent.observability.ObservabilityMiddleware;
+import io.github.kongweiguang.ja.agent.skills.SkillCatalog;
+import io.github.kongweiguang.ja.agent.skills.SkillScope;
+import io.github.kongweiguang.ja.agent.skills.SkillsExtension;
+import io.github.kongweiguang.ja.agent.skills.jdbc.JdbcSkillSource;
+import io.github.kongweiguang.ja.agent.skills.source.ClasspathSkillSource;
+import io.github.kongweiguang.ja.agent.spring.autoconfigure.AgentRuntimeCustomizer;
+import io.github.kongweiguang.ja.agent.store.AgentStore;
+import io.github.kongweiguang.ja.agent.store.jdbc.JdbcAgentSchema;
+import io.github.kongweiguang.ja.agent.store.jdbc.JdbcAgentStore;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
+import java.util.concurrent.ConcurrentHashMap;
+import javax.sql.DataSource;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration
+public class MultiTenantJaConfig {
+
+    @Bean
+    public AgentStore agentStore(DataSource dataSource) {
+        // Use verify(dataSource) in production when the app account lacks DDL permissions
+        JdbcAgentSchema.verify(dataSource);
+        return new JdbcAgentStore(dataSource);
+    }
+
+    @Bean
+    public SkillsExtension scopedSkills(DataSource dataSource) {
+        var builtin = new ClasspathSkillSource("builtin", "skills", 0, "general-policy");
+        var cache = new ConcurrentHashMap<String, SkillCatalog>();
+        return SkillsExtension.scoped(sessionKey -> cache.computeIfAbsent(
+                sessionKey.tenantId(),
+                tenantId -> new SkillCatalog(
+                        new JdbcSkillSource(dataSource, SkillScope.forTenant(tenantId), 100),
+                        builtin)));
+    }
+
+    @Bean
+    public ObservabilityMiddleware observability(
+            MeterRegistry meterRegistry,
+            ObservationRegistry observationRegistry) {
+        return JaObservability.create(
+                meterRegistry, observationRegistry, JaObservabilityOptions.defaults());
+    }
+
+    @Bean
+    public AgentRuntimeCustomizer wireOperationalMetrics(ObservabilityMiddleware observability) {
+        // Wire BOTH middleware and operationalMetrics to capture the 7 live lease/recovery/admission/SSE gauges & timers
+        return builder -> builder
+                .operationalMetrics(observability.metrics())
+                .traceBridge(JaObservability.otelTraceBridge());
+    }
+}
+```
+
+## Recipe 3: Frontend Reconnectable SSE Client (TypeScript + `stream.gap` Fallback)
+
+Paired with the split `POST /runs` + `GET /runs/{runId}/events` controller from [Spring Boot](/en/guide/spring-boot), the client tracks `lastEventId` (`journalCursor:streamEpoch:liveSequence`), distinguishes `REPLAY` / `LIVE` frames, and resyncs via snapshot on `stream.gap`:
+
+```typescript
+interface RunFrame {
+  deliveryMode?: 'REPLAY' | 'LIVE';
+  event?: string;
+  [key: string]: unknown;
+}
+
+export async function startAndStreamRun(
+  sessionId: string,
+  prompt: string,
+  onEvent: (frame: RunFrame, eventId: string) => void,
+  onSnapshotResync: (runId: string) => Promise<void>,
+) {
+  // 1. Reuse a stable operationKey; never rotate it after a timeout or C0409
+  const operationKey = `op-${crypto.randomUUID()}`;
+  const createRes = await fetch('/runs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId, prompt, operationKey }),
+  });
+  if (!createRes.ok) {
+    throw new Error(`Failed to create run: HTTP ${createRes.status}`);
+  }
+  const { runId } = (await createRes.json()) as { runId: string };
+
+  // 2. Subscribe via fetch ReadableStream (supports custom Authorization headers)
+  let lastEventId = '';
+  const connect = () => {
+    const controller = new AbortController();
+    fetch(`/runs/${encodeURIComponent(runId)}/events?sessionId=${encodeURIComponent(sessionId)}`, {
+      headers: lastEventId ? { 'Last-Event-ID': lastEventId } : {},
+      signal: controller.signal,
+    }).then(async (res) => {
+      if (!res.ok || !res.body) return;
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let currentId = lastEventId;
+      let currentEvent = 'message';
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const blocks = buffer.split('\n\n');
+        buffer = blocks.pop() ?? '';
+
+        for (const block of blocks) {
+          let data = '';
+          for (const line of block.split('\n')) {
+            if (line.startsWith('id:')) currentId = line.slice(3).trim();
+            else if (line.startsWith('event:')) currentEvent = line.slice(6).trim();
+            else if (line.startsWith('data:')) data += line.slice(5).trim();
+          }
+          if (!data || currentEvent === 'heartbeat') {
+            currentEvent = 'message';
+            continue;
+          }
+          lastEventId = currentId;
+          if (currentEvent === 'stream.gap') {
+            // Server restart or slow-subscriber overflow: fetch authoritative snapshot
+            await onSnapshotResync(runId);
+          } else {
+            onEvent(JSON.parse(data) as RunFrame, currentId);
+          }
+          currentEvent = 'message';
+        }
+      }
+    }).catch(() => {
+      // Reconnect with Last-Event-ID; background AgentRun keeps executing
+      setTimeout(connect, 1500);
+    });
+    return controller;
+  };
+
+  return { runId, operationKey, controller: connect() };
+}
+```

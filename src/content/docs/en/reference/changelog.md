@@ -1,16 +1,43 @@
 ---
-title: Changelog & v1.0 Migration
-description: Full Ja 1.0.0 production-hardening changelog and 0.3.x migration guide.
+title: Changelog & v1.0.0 Migration
+description: Full Ja 1.0.0 production-hardening changelog (lifecycle drain, durable cancel, ModelEventSink, security hardening, release verification) and 0.3.x migration table.
 ---
 
 <!-- @author kongweiguang -->
 
-## [1.0.0] — 2026-12-22
+## [1.0.0] — 2026-12-22 (Production-Hardened Unified Release)
 
-- **Lifecycle & Governance**: `RuntimeState` (`RUNNING`, `DRAINING`, `CLOSING`, `CLOSED`), `AgentRuntime.drain(Duration) -> DrainResult`, `PendingQueuePolicy` (`64` items / `2 MiB`), `CostPolicy` (`REQUIRE_PRICING` auto-promoted with `maxCost`), `startWithProfileDefaults`, and `C0409` (`RUN_ADMISSION_OUTCOME_UNKNOWN`).
-- **Durability & Schema**: `CancelResult`, `RenewResult` (`RENEWED` / `CANCEL_REQUESTED` / `FENCE_LOST`), `RecoveryCursor`, `DueSuspensionCursor`, `RetentionBatchResult`, `ja_schema_version`, `JdbcAgentSchema.ddlScript(JdbcDialect)`, and `JdbcSkillSchema.ddlScript(Dialect)`.
-- **AI & Event Delivery**: `ModelEventSink` + 3-arg `ModelProvider.stream(...)`, `OkHttpTransportOptions`, `RetryDecision`, `ToolCall.thoughtSignature`, Gemini explicit `finishReason` (`C0200`), `DeliveryMode` (`REPLAY` | `LIVE`), `LiveRunEvent`, and `EventDeliveryOptions`.
-- **Security & Observability**: Sealed `ToolOrigin`, MCP `McpEndpointPolicy` / `DispatchState` / `onSnapshotChanged`, Skills `onSnapshotChanged`, `WorkspacePolicy.maxScannedEntries` (`10_000`), `DockerSecurityPolicy`, `OtelExecutionTraceBridge`, and **7 new operational metrics (37 total)**.
-- **Starters**: `ModelRouteResolver`, `store.type=jdbc` (`auto-install-schema=false`), tri-state `autoRecovery`, `model.temperature`, `http.*`, `sse.max-timeout`, and `JaAgentHealthIndicator`.
+### Added
+- **Runtime lifecycle & governance**: `RuntimeState` (`RUNNING` / `DRAINING` / `CLOSING` / `CLOSED`), two-phase graceful **`AgentRuntime.drain(Duration) -> DrainResult`**, `ExecutionAdmissionController.tryAcquireRun(String)`, bounded **`PendingQueuePolicy`** (default `64` items / `2 MiB`), **`CostPolicy`** (`TRACK_IF_AVAILABLE` / `REQUIRE_PRICING`), `AgentSession.startWithProfileDefaults(ProfileRunRequest)`, and **`JaErrorCode.RUN_ADMISSION_OUTCOME_UNKNOWN` (`C0409`)**.
+- **Durable cancellation, cursors & schema versioning**: `CancellationIntent`, `CancelRequest`, `CancelResult`, `LeaseStatus` (`RENEWED` / `CANCEL_REQUESTED` / `FENCE_LOST`), `RenewResult`, `RecoveryCursor`, `DueSuspensionCursor`, `RetentionBatchResult`, `ja_schema_version` (`'agent-store'` / `'agent-skills'`), `JdbcAgentSchema.ddlScript(JdbcDialect)`, and `JdbcSkillSchema.ddlScript(Dialect)`.
+- **AI transport & streaming contracts**: **`ModelEventSink`** and 3-arg `ModelProvider.stream(req, cancel, ModelEventSink)`, **`OkHttpTransportOptions`** (`10s/120s/30s/null/128/64/16/5m`), `RetryPolicy.evaluate(RetryContext) -> RetryDecision`, and nullable `ToolCall.thoughtSignature`.
+- **Authoritative event delivery**: `DeliveryMode` (`REPLAY` | `LIVE`), `LiveRunEvent`, `JournalCatchUpCoordinator`, and `EventDeliveryOptions`.
+- **Security, isolation & observability**: sealed **`ToolOrigin`** (`Local` / `Extension` / `Mcp`), MCP `DispatchState` / `McpEndpointPolicy` / `onSnapshotChanged`, Skills `onSnapshotChanged`, `WorkspacePolicy.maxScannedEntries` (`10_000`), **`DockerSecurityPolicy`** (`--cap-drop=ALL`, `no-new-privileges`, `--pids-limit=256`, `network=none`), auto-wired `OtelExecutionTraceBridge`, and **7 live operational metrics** (**37 total**).
+- **Starters & release engineering**: `ModelRouteResolver`, `ja.agent.store.type=jdbc` (default `auto-install-schema=false`), tri-state `Boolean autoRecovery`, `model.temperature`, `http.*`, `sse.max-timeout`, `JaAgentHealthIndicator`, standalone `ExternalMysqlSkillCollationIT`, and `publish.yml` single-build signing + GPG verification + SHA-256 manifest + Sonatype Central bundle upload/polling.
 
-See [Chinese Changelog](/reference/changelog) for the complete `0.3.x` → `1.0.0` migration table.
+### Changed & Fixed
+- `RunBudget.effectiveCostPolicy()` promotes to `REQUIRE_PRICING` when `maxCost` is set; `ModelProperties.credentialId` defaults to `null`; `OkHttpStreamableTransport` disables redirects by default; `McpServerConfig.toString()` redacts header values.
+- `QueueDrainMode` moved to `io.github.kongweiguang.ja.agent.run`; `DefaultEventStream` decoupled terminal completion from the 256-item history buffer; `GoogleGeminiProvider` requires explicit terminal `finishReason` (premature EOF reports `C0200`); `EventDelivery` skips already-recovered historical `run.suspended` / `tool.outcome_unknown` milestones.
+- Fixed `RunRecoveryScanner` boundary stability, lease renewal during concurrent cancel, `OUTCOME_UNKNOWN` coexistence guards, and clamped command timeouts.
+
+### Migrating from `0.3.x` to `1.0.0`
+
+| Area | Legacy `0.3.x` | New `1.0.0` |
+| --- | --- | --- |
+| Extension & starter root packages | `ja.{store.jdbc,skills,mcp,observability,spring,solon}` | **`ja.agent.{store.jdbc,skills,mcp,observability,spring,solon}`** |
+| Store classes | `InMemorySessionStore` / `JsonlSessionStore` / `JdbcSessionStore` | **`InMemoryAgentStore`** / **`JsonlAgentStore`** / **`JdbcAgentStore`** |
+| Builder store setter | `.sessionStore(store)` | **`.store(store)`** |
+| Start with idempotency key | `session.prompt(text, opKey)` | **`session.start(RunRequest.builder().text(text).operationKey(opKey).build())`** |
+| Structured run return | `StructuredAgentRun<T>` / `.structuredResult()` | Unified **`AgentRun<T>`** / **`.result()`** |
+| HITL approval suspend/resume | `agent.approval.*` / `pendingApprovals()` / `resume(...)` | **`agent.suspension.*`** / **`openSuspension(runId)`** / **`submitSuspension(...)`** |
+| `QueueDrainMode` package | `ja.agent.internal.QueueDrainMode` | **`ja.agent.run.QueueDrainMode`** |
+| JDBC schema | 6 legacy tables | **`ja_schema_version` + 10 unified tables** (fails fast on legacy tables) |
+
+## [0.3.2] — 2026-12-22
+- Added 3-tier progressive context compaction (`ObservationPruner` / `CompactionPlanner` / `ContextOverflowClassifier` / `UsageAnchor`).
+
+## [0.3.1] — 2026-12-22
+- Added `ja-agent-solon-starter` and official `SKILL.md`.
+
+## [0.3.0] — 2026-12-22
+- First Maven Central release of the pure Java 21 backend Agent runtime (7 initial library modules).

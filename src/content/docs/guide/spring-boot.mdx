@@ -9,7 +9,7 @@ description: 使用 ja-agent-spring-boot-starter 接入 Spring Boot 3.5，包含
 
 引入 Starter 后，你可以：
 - 通过 `application.yml` 中的 `ja.agent.*` 声明模型（含 `temperature`）、存储（`MEMORY` / `JSONL` / `JDBC`）、HTTP 连接池（`http.*`）、有界队列（`pending-queue.*`）、成本策略（`budget.cost-policy`）、压缩、重试、死循环保护、准入限流、审批、子任务、附件和 SSE 参数；
-- 通过 **`ModelRouteResolver`** 自动解析官方协议默认端点与凭据，绝不跨源/跨协议静默继承主模型密钥；
+- 通过 **`ModelRouteResolver`** 自动解析官方协议默认基础地址与凭据，绝不跨源/跨协议静默继承主模型密钥；
 - 在任意 Spring `@Component` / `@Service` 上标注 `@JaTool`，由代理感知扫描器自动注册为工具；
 - 直接声明 `AgentStore`、`AgentExtension`、`AgentMiddleware`、`ToolGuardrail`、`RunProfile` 等 Bean，自动装配进全局共享的 `AgentRuntime`（并自动接入 `OtelExecutionTraceBridge` 与 Actuator `JaAgentHealthIndicator`）；
 - 在 Spring MVC 控制器中注入 `AgentSseBridge`，暴露支持三段式 `Last-Event-ID` 断线续传且**断线不取消后台运行**的 SSE 端点。
@@ -49,11 +49,11 @@ ja:
     system-prompt: "你是一个严谨的后端业务助手。"
     max-turns: 16
     model:
-      provider: deepseek
+      provider: deepseek          # 可选；默认 null，由 api 推断
       name: deepseek-chat
       api: openai-completions
-      endpoint: https://api.deepseek.com/v1/chat/completions
-      credential-id: DEEPSEEK_API_KEY # 默认为 null（官方端点由 ModelRouteResolver 自动匹配）
+      base-url: ${JA_LLM_BASE_URL} # 例如 https://api.deepseek.com/v1；省略则使用官方默认基础地址
+      credential-id: DEEPSEEK_API_KEY # 默认为 null（官方 HTTPS Origin 自动匹配发行方环境变量）
       temperature: 0.2
       thinking-level: OFF
       max-tokens: 4096
@@ -87,9 +87,9 @@ ja:
       max-timeout: 10m
 ```
 
-:::tip[关于 `ModelRouteResolver` 与默认 `credential-id`]
-Ja 1.0 中 `ja.agent.model.credential-id` 默认为 **`null`**。不填写 `endpoint` 或 `credential-id` 时，`ModelRouteResolver` 会仅针对官方协议与规范 Origin（`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini` / `mock`）解析默认端点和默认环境变量名。
-同时，**摘要模型（`compaction.summary.model-*`）绝不会在不同 Origin 或不同协议间静默继承主模型凭据**——自建代理或跨厂商路由时请显式指定 `credential-id`。
+:::tip[关于 `ModelRouteResolver`、`base-url` 与默认 `credential-id`]
+Ja 1.0 中 `ja.agent.model.provider` 默认为 **`null`**（由 `api` 推断），`ja.agent.model.credential-id` 默认为 **`null`**。不填写 `base-url` 或 `credential-id` 时，`ModelRouteResolver` 会仅针对官方 HTTPS Origin（`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini` / `mock`）解析默认基础地址和默认环境变量名；自定义 Origin 默认 `credentialId = null`（除非显式传入），并采用 `CompatibilityProfile.conservative()` 与 `ModelCapabilities.conservative()`。
+同时，**摘要模型（含 `ja.agent.compaction.summary.model-base-url`）绝不会在不同 Origin 或不同协议间静默继承主模型凭据**——自建代理或跨厂商路由时请显式指定 `credential-id`。
 :::
 
 ## 3. 注册 `@JaTool` 与拆分式可重连 SSE 接口
@@ -240,11 +240,11 @@ Starter 通过自动配置类完成装配（全部受 `ja.agent.enabled=true` �
 
 | 配置项 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `ja.agent.model.provider` | `String` | `openai` | 模型提供商标识 |
-| `ja.agent.model.name` | `String` | `gpt-4.1-mini` | 模型名称 |
-| `ja.agent.model.api` | `String` | `openai-completions` | 协议标识（`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini` / `mock`） |
-| `ja.agent.model.endpoint` | `URI` | 按官方 Origin 自动推导 | 自定义网关地址 |
-| `ja.agent.model.credential-id` | `String` | **`null`** | 凭据键名（官方端点由 `ModelRouteResolver` 解析） |
+| `ja.agent.model.provider` | `String` | **`null`** | 模型提供商标识（默认 `null`，由 `api` 推断） |
+| `ja.agent.model.name` | `String` | **`null`** | 模型名称；仅 `openai-completions` / `openai-responses` 且未设置 `base-url` 时零配置默认为 `gpt-4.1-mini`，`mock` 默认为 `mock`，其余场景必填 |
+| `ja.agent.model.api` | `String` | `openai-completions` | 线协议标识（`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini` / `mock`） |
+| `ja.agent.model.base-url` | `String` | 按官方 Origin 自动推导 | 自定义厂商/网关基础地址；支持 Gemini `{model}` 模板 |
+| `ja.agent.model.credential-id` | `String` | **`null`** | 凭据键名（官方 HTTPS Origin 自动匹配默认环境变量） |
 | `ja.agent.model.api-key` | `String` | `null` | 本地开发覆盖密钥（自动脱敏，生产勿硬编码） |
 | `ja.agent.model.temperature` | `Double` | `null` | 采样温度覆盖（随 `RunProfileSnapshot` 持久化） |
 | `ja.agent.model.thinking-level` | `ThinkingLevel` | `OFF` | 推理思考深度（`OFF` / `LOW` / `MEDIUM` / `HIGH`） |
@@ -270,4 +270,4 @@ Starter 通过自动配置类完成装配（全部受 `ja.agent.enabled=true` �
 | `ja.agent.subrun.*` | `max-depth=2`、`max-concurrent-children=4`、`inherit-attachments=false`、`enable-subtask-tool=false`、`allowed-tools=[]` |
 | `ja.agent.attachments.*` | `max-file-bytes=10485760`、`max-request-bytes=26214400`、`max-attachments-per-message=8`、`max-attachments-per-request=16` |
 | `ja.agent.sse.*` | `buffer-size=256`、`heartbeat-interval=15s`、`max-timeout=10m` |
-| `ja.agent.observability.*` | `enabled=true`、`metrics-enabled=true`、`tracing-enabled=false`、`histogram-enabled=false`、`allowed-providers=[openai, anthropic, mock]` |
+| `ja.agent.observability.*` | `enabled=true`、`metrics-enabled=true`、`tracing-enabled=false`、`histogram-enabled=false`、`allowed-providers=[openai, anthropic, google, mock]` |

@@ -1,18 +1,71 @@
 ---
 title: Extensions Overview & SPI
-description: Overview of the 7 optional Ja 1.0 extension modules and how to build custom AgentExtension implementations.
+description: Overview of all 7 optional Ja 1.0 extension modules and how to build custom extensions with AgentExtension.
 ---
 
 {/* @author kongweiguang */}
 
-| Module | Root Package | Purpose |
-| --- | --- | --- |
-| `ja-agent-store-jdbc` | `ja.agent.store.jdbc` | `ja_schema_version` + 10 tables, `ddlScript(JdbcDialect)` (PG16 / MySQL 8.4 / H2) |
-| `ja-agent-mcp` | `ja.agent.mcp` | Streamable HTTP / stdio MCP, `McpEndpointPolicy`, `DispatchState`, `onSnapshotChanged` |
-| `ja-agent-skills` | `ja.agent.skills` | Lazy `SKILL.md` catalog, `SkillScope`, `scoped(...)`, `onSnapshotChanged` |
-| `ja-agent-skills-jdbc` | `ja.agent.skills.jdbc` | `ja_schema_version` + `ja_skill`, `ddlScript(Dialect)`, `JdbcSkillWriter` |
-| `ja-agent-workspace` | `ja.agent.workspace` | Pure-JDK `Workspace` SPI, `maxScannedEntries = 10_000`, `WorkspaceExtension(provider)` |
-| `ja-agent-sandbox-docker` | `ja.agent.sandbox.docker` | Docker CLI sandbox, `DockerSecurityPolicy`, `OUTCOME_UNKNOWN` mapping |
-| `ja-agent-observability` | `ja.agent.observability` | **37** low-cardinality Micrometer metrics, 7 Observations, `OtelExecutionTraceBridge` |
+import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-Custom extensions implement `AgentExtension` returning immutable `ExtensionSnapshot` values with explicit `ResourceOwnership` (`OWNED` or `BORROWED`).
+Ja follows a **"microkernel + pluggable edge extensions"** design: `ja-agent-core` never forces databases, MCP, YAML, Docker, Micrometer, or any web framework onto your classpath. All surrounding production capabilities live in **7 standalone modules** under `extensions/`—add only what you need with zero transitive bloat.
+
+## 1. The 7 Official Extension Modules
+
+| Module (`ArtifactId`) | Root Package | Dependency Boundary | Core Capability & Use Case | Docs |
+| --- | --- | --- | --- | --- |
+| `ja-agent-store-jdbc` | `ja.agent.store.jdbc` | `ja-agent-core`, `ja-ai` | `ja_schema_version` + 10-table transactional `JdbcAgentStore`, `ddlScript(JdbcDialect)` | [JDBC AgentStore](/en/integrations/jdbc-store) |
+| `ja-agent-mcp` | `ja.agent.mcp` | `ja-agent-core`, OkHttp | Streamable HTTP / stdio MCP client, `McpEndpointPolicy`, `DispatchState`, `onSnapshotChanged` | [MCP Extension](/en/integrations/mcp) |
+| `ja-agent-skills` | `ja.agent.skills` | `ja-agent-core`, Jackson YAML | Lazy `SKILL.md` catalog, multi-tenant `SkillScope`, `onSnapshotChanged`, `read_skill` | [Skills & JDBC Skills](/en/integrations/skills) |
+| `ja-agent-skills-jdbc` | `ja.agent.skills.jdbc` | `ja-agent-skills`, JDK `DataSource` | `ja_schema_version` + single-table `ja_skill`, `ddlScript(Dialect)`, read/write-separated `JdbcSkillWriter` | [JDBC Skills](/en/integrations/skills) |
+| `ja-agent-workspace` | `ja.agent.workspace` | `ja-agent-core` (pure JDK) | Minimal 3+1 `Workspace` SPI, `LocalWorkspaceProvider` (`maxScannedEntries=10_000`) | [Workspace Extension](/en/integrations/workspace) |
+| `ja-agent-sandbox-docker` | `ja.agent.sandbox.docker` | `ja-agent-workspace` | Docker CLI sandbox, `DockerSecurityPolicy` (`--cap-drop=ALL`, `network=none`), `OUTCOME_UNKNOWN` mapping | [Docker Sandbox](/en/integrations/docker-sandbox) |
+| `ja-agent-observability` | `ja.agent.observability` | `ja-agent-core`, Micrometer (OTel optional) | **37** low-cardinality metrics, 7 Observations, and `OtelExecutionTraceBridge` | [Observability & Tracing](/en/integrations/observability) |
+
+### Recommended Bundles by Scenario
+
+- **Lightweight single-node / local tools**: `ja-agent-core` (built-in `JsonlAgentStore`) + `ja-agent-skills` + `ja-agent-workspace`.
+- **Multi-replica enterprise web service**: `ja-agent-spring-boot-starter` (or `ja-agent-solon-starter`) + `ja-agent-store-jdbc` + `ja-agent-observability` + optional `ja-agent-mcp` / `ja-agent-skills-jdbc`.
+- **Code generation & script execution agent**: layer `ja-agent-sandbox-docker` on top to isolate all workspace files and commands inside network-disabled containers.
+
+## 2. The `AgentExtension` SPI
+
+```java
+package io.github.kongweiguang.ja.agent.extension;
+
+public interface AgentExtension extends AutoCloseable {
+    String name();
+
+    default ResourceOwnership ownership() {
+        return ResourceOwnership.BORROWED;
+    }
+
+    ExtensionSnapshot snapshot();
+
+    @Override
+    default void close() {}
+}
+```
+
+How to mount a custom extension:
+
+<Tabs>
+  <TabItem label="Pure Java">
+```java
+AgentRuntime runtime = Ja.agent()
+        .model(model)
+        .extension(new KnowledgeBaseExtension(kbClient))
+        .build();
+```
+  </TabItem>
+  <TabItem label="Spring Boot / Solon">
+```java
+@Bean
+public AgentExtension knowledgeBaseExtension(KnowledgeClient kbClient) {
+    return new KnowledgeBaseExtension(kbClient);
+}
+```
+  </TabItem>
+</Tabs>
+
+- **Immutable snapshots & refresh hooks**: both `McpExtension` and `SkillsExtension` expose **`onSnapshotChanged(Runnable)`**, publishing new immutable snapshot versions lock-free when underlying catalogs change.
+- **Ownership semantics**: `OWNED` closes automatically with `AgentRuntime.close()`; `BORROWED` remains managed by the host container.

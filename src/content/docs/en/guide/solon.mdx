@@ -1,17 +1,139 @@
 ---
 title: Solon Integration
-description: Integrate Ja 1.0 with Solon 4.1 via native SPI plugin auto-configuration, explicit Props binding, and optional solon-web-sse.
+description: Integrate Solon 4.1 with ja-agent-solon-starter—explicit Props binding, JDBC store, ModelRouteResolver, and split POST /runs + reconnectable solon-web-sse bridge.
 ---
 
 {/* @author kongweiguang */}
 
-Add `io.github.kongweiguang:ja-agent-solon-starter:1.0.0` (plus optional `org.noear:solon-web-sse:4.1.1` for SSE endpoints). `JaAgentSolonPlugin` binds `ja.agent.*` from `Props` (including `store.type=jdbc`, `store.auto-install-schema`, `model.temperature`, `http.*`, `pending-queue.*`, `budget.cost-policy`, `sse.max-timeout`, and tri-state `auto-recovery`).
+`ja-agent-solon-starter` provides native SPI plugin auto-configuration for **Solon 4.1** (baseline `4.1.1`). It has zero Spring dependency and makes `solon-web-sse` optional for minimal footprint and fast startup.
 
-## Split Create & Reconnectable SSE Controller
+## 1. Add Dependencies
+
+```xml
+<dependencies>
+  <!-- Ja Solon Starter (transitively includes ja-ai and ja-agent-core) -->
+  <dependency>
+    <groupId>io.github.kongweiguang</groupId>
+    <artifactId>ja-agent-solon-starter</artifactId>
+    <version>1.0.0</version>
+  </dependency>
+
+  <!-- Optional: add only when exposing Solon SSE endpoints -->
+  <dependency>
+    <groupId>org.noear</groupId>
+    <artifactId>solon-web-sse</artifactId>
+    <version>4.1.1</version>
+  </dependency>
+
+  <!-- Optional: multi-node JDBC persistence (pair with ja.agent.store.type: jdbc) -->
+  <dependency>
+    <groupId>io.github.kongweiguang</groupId>
+    <artifactId>ja-agent-store-jdbc</artifactId>
+    <version>1.0.0</version>
+  </dependency>
+</dependencies>
+```
+
+## 2. Configure `app.yml`
+
+Solon Starter binds properties explicitly via `JaAgentProperties.bind(Props)`, supporting both **kebab-case** (`max-turns`) and **camelCase** (`maxTurns`), duration shorthands (`ms` / `s` / `m` / `h` / `d` and ISO-8601 `PT...`), comma-separated lists, `store.type=jdbc`, `store.auto-install-schema`, `model.base-url`, `model.temperature`, `http.*`, `pending-queue.*`, `budget.cost-policy`, `sse.max-timeout`, and tri-state `auto-recovery`:
+
+```yaml
+ja:
+  agent:
+    enabled: true
+    system-prompt: "You are a careful backend business assistant."
+    max-turns: 16
+    model:
+      provider: deepseek          # optional; defaults to null and inferred from api
+      name: deepseek-chat
+      api: openai-completions
+      base-url: ${JA_LLM_BASE_URL} # e.g. https://api.deepseek.com/v1; omitted uses official default base URL
+      credential-id: DEEPSEEK_API_KEY # default is null (official HTTPS origins auto-match issuer env var)
+      temperature: 0.2
+    store:
+      type: jdbc                 # MEMORY | JSONL | JDBC
+      auto-install-schema: false # verify schema only in prod
+    # auto-recovery is tri-state Boolean: omitted/null defaults to true for JDBC, false otherwise
+    http:
+      connect-timeout: 10s
+      read-timeout: 120s
+      write-timeout: 30s
+      max-requests: 128
+      max-requests-per-host: 64
+      max-idle-connections: 16
+      keep-alive-duration: 5m
+    pending-queue:
+      max-items: 64
+      max-bytes: 2097152
+    budget:
+      cost-policy: track-if-available
+    sse:
+      buffer-size: 256
+      heartbeat-interval: 15s
+      max-timeout: 10m
+```
+
+### Subtle Differences vs Spring Boot Starter
+
+Most properties match Spring Boot verbatim, with 3 minor differences:
+
+| Difference | Spring Boot Starter | Solon Starter |
+| --- | --- | --- |
+| `ja.agent.compaction.output-reserve-tokens` default | `8192` | `4096` |
+| `ja.agent.prompt-cache.cache-*` when unset | Primitive `boolean`, default `false` | Boxed `Boolean`, default `null` (inherits `mode` preset) |
+| `SseEmitter` type | `org.springframework.web.servlet.mvc.method.annotation.SseEmitter` | `org.noear.solon.web.sse.SseEmitter` |
+
+## 3. Register `@JaTool` & Split Reconnectable SSE Endpoints
+
+### Declare a Tool Component
+
+Solon auto-discovers `JaAgentSolonPlugin` via `META-INF/solon/ja-agent-solon-starter.properties` and scans `@JaTool` methods on `@Component` / `@Bean` objects (proxy-aware with singleton fallback; never unwraps non-singleton proxies):
 
 ```java
+import io.github.kongweiguang.ja.agent.tool.JaParam;
+import io.github.kongweiguang.ja.agent.tool.JaTool;
+import io.github.kongweiguang.ja.agent.tool.ToolCallContext;
+import org.noear.solon.annotation.Component;
+
+@Component
+public class OrderTools {
+
+    @JaTool(name = "query_order", description = "Look up order status", readOnly = true)
+    public String queryOrder(
+            @JaParam(description = "Order ID") String orderId,
+            ToolCallContext ctx) {
+        return "tenant=" + ctx.sessionKey().tenantId() + ", order=" + orderId + ", status=PAID";
+    }
+}
+```
+
+### Expose Split `POST /runs` + `GET /runs/{runId}/events`
+
+When `org.noear.solon.web.sse.SseEmitter` is on the classpath, the plugin auto-registers `AgentSseBridge`:
+
+```java
+import io.github.kongweiguang.ja.agent.AgentRuntime;
+import io.github.kongweiguang.ja.agent.run.AgentRun;
+import io.github.kongweiguang.ja.agent.run.RunKey;
+import io.github.kongweiguang.ja.agent.run.RunRequest;
+import io.github.kongweiguang.ja.agent.session.SessionKey;
+import io.github.kongweiguang.ja.agent.solon.web.AgentSseBridge;
+import java.time.Duration;
+import org.noear.solon.annotation.Body;
+import org.noear.solon.annotation.Controller;
+import org.noear.solon.annotation.Get;
+import org.noear.solon.annotation.Header;
+import org.noear.solon.annotation.Inject;
+import org.noear.solon.annotation.Mapping;
+import org.noear.solon.annotation.Param;
+import org.noear.solon.annotation.Path;
+import org.noear.solon.annotation.Post;
+import org.noear.solon.web.sse.SseEmitter;
+
 @Controller
 public class RunController {
+
     @Inject
     private AgentRuntime runtime;
 
@@ -21,6 +143,7 @@ public class RunController {
     public record CreateRunRequest(String sessionId, String prompt, String operationKey) {}
     public record CreateRunResponse(String sessionId, String runId, String state) {}
 
+    // 1. Idempotent create/start; on C0409 (RUN_ADMISSION_OUTCOME_UNKNOWN) never switch operationKey
     @Post
     @Mapping("/runs")
     public CreateRunResponse createRun(@Body CreateRunRequest request) {
@@ -32,6 +155,7 @@ public class RunController {
         return new CreateRunResponse(run.sessionId(), run.runId(), run.state().name());
     }
 
+    // 2. Subscribe or reconnect (Last-Event-ID format: journalCursor:streamEpoch:liveSequence)
     @Get
     @Mapping("/runs/{runId}/events")
     public SseEmitter streamRun(
@@ -44,11 +168,49 @@ public class RunController {
 }
 ```
 
-## Differences vs Spring Boot Starter
+:::caution[Do Not Mix Spring's `SseEmitter`]
+In Solon apps, always import **`org.noear.solon.web.sse.SseEmitter`** and **`io.github.kongweiguang.ja.agent.solon.web.AgentSseBridge`**. Just like Spring Boot, SSE disconnects and timeouts only release the subscription and never cancel the background `AgentRun`.
+:::
 
-| Setting | Spring Boot Starter | Solon Starter |
-| --- | --- | --- |
-| `compaction.output-reserve-tokens` | `8192` | `4096` |
-| `observability.allowed-providers` | `openai, anthropic, mock` | `openai, anthropic, google, mock` |
-| `prompt-cache.cache-*` unset | `false` | `null` (inherits `mode` preset) |
-| `SseEmitter` class | Spring Web MVC `SseEmitter` | `org.noear.solon.web.sse.SseEmitter` |
+## 4. Plugin Lifecycle, Bean Collection & Graceful Shutdown
+
+`JaAgentSolonPlugin` runs during `Constants.LF_IDX_PLUGIN_BEAN_BUILD` so user `@Configuration` / `@Bean` / `@Component` beans always override starter defaults. It automatically wires `ModelRouteResolver`, optional `ObservabilityMiddleware` + `operationalMetrics`, and `OtelExecutionTraceBridge`:
+
+- **Single-bean overrides**: `AgentStore`, `CredentialResolver`, `RetryPolicy`, `HttpTransport`, `ProviderRegistry`, `LiveEventChannel`, `TurnPlanner`, `ModelRouter`, `CostEstimator`, `ExecutionTraceBridge`, `TokenEstimator`, `SummaryGenerator`, `CompactionStrategy`, `ApprovalPolicy`, `SubRunPolicy`, `Clock`.
+- **Multi-bean collections**: `ModelProvider`, `RunProfile`, `AgentTool`, `@JaTool` components, `AgentExtension`, `AgentMiddleware`, `ToolGuardrail`, `ContextContributor`, `PromptSection`, `OutputContract<?>`, `AgentRuntimeCustomizer`.
+- **Graceful shutdown (LIFO)**: when the Solon container stops, starter-owned resources close idempotently in reverse order (`AgentSseBridge` → `AgentRuntime` → `OkHttpTransport`).
+
+### Custom Host Extension Configuration
+
+```java
+import io.github.kongweiguang.ja.agent.skills.SkillsExtension;
+import io.github.kongweiguang.ja.agent.skills.source.FileSystemSkillSource;
+import io.github.kongweiguang.ja.agent.solon.autoconfigure.AgentRuntimeCustomizer;
+import io.github.kongweiguang.ja.agent.store.AgentStore;
+import io.github.kongweiguang.ja.agent.store.jdbc.JdbcAgentSchema;
+import io.github.kongweiguang.ja.agent.store.jdbc.JdbcAgentStore;
+import java.nio.file.Path;
+import javax.sql.DataSource;
+import org.noear.solon.annotation.Bean;
+import org.noear.solon.annotation.Configuration;
+
+@Configuration
+public class JaSolonConfig {
+
+    @Bean
+    public AgentStore agentStore(DataSource dataSource) {
+        JdbcAgentSchema.install(dataSource);
+        return new JdbcAgentStore(dataSource);
+    }
+
+    @Bean
+    public SkillsExtension skillsExtension() {
+        return new SkillsExtension(new FileSystemSkillSource("fs", Path.of("skills")));
+    }
+
+    @Bean
+    public AgentRuntimeCustomizer customizer() {
+        return builder -> builder.enableSubtaskTool(true);
+    }
+}
+```

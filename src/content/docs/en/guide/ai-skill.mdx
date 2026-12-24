@@ -1,46 +1,81 @@
 ---
 title: AI Coding Skill
-description: Install the official Ja 1.0 progressive-disclosure Agent Skill with npx skills add kongweiguang/Ja.
+description: Install the official progressive-disclosure Ja 1.0 skill via npx skills add kongweiguang/Ja so AI coding assistants generate accurate Ja code.
 ---
 
 {/* @author kongweiguang */}
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-## 1. Install the Official `ja-agent` Skill
+If you build Java backend applications on Ja 1.0 with **Claude Code**, **Cursor**, **Codex**, **Antigravity**, **Windsurf**, or **Cline**, install the official **`ja-agent` Skill**.
+
+## 1. One-Command Install (Recommended)
+
+Ja 1.0 ships a [Agent Skills](https://agentskills.io/)-compliant **multi-file progressive-disclosure** package (`skills/ja-agent/`): it uses minimal context at startup and loads focused `references/` guides only on demand.
 
 <Tabs>
   <TabItem label="npx skills add (Recommended)">
 ```bash
+# Install into the current project (auto-detects Claude Code / Cursor / Codex / Antigravity, etc.)
 npx skills add kongweiguang/Ja
+
+# Install only ja-agent for a specific agent
+npx skills add kongweiguang/Ja --skill ja-agent --agent claude-code
 ```
   </TabItem>
-  <TabItem label="curl (Single-file SKILL.md)">
+  <TabItem label="Single-file curl (macOS / Linux)">
 ```bash
+# Generic .agents/skills (Codex / Antigravity / Cursor)
 mkdir -p .agents/skills/ja-agent
 curl -fsSL https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md \
   -o .agents/skills/ja-agent/SKILL.md
+
+# Or Claude Code
+mkdir -p .claude/skills/ja-agent
+curl -fsSL https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md \
+  -o .claude/skills/ja-agent/SKILL.md
 ```
   </TabItem>
-  <TabItem label="PowerShell (Windows)">
+  <TabItem label="Single-file PowerShell (Windows)">
 ```powershell
 New-Item -ItemType Directory -Force -Path .agents\skills\ja-agent | Out-Null
-Invoke-WebRequest -Uri https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md `
+Invoke-WebRequest `
+  -Uri https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md `
   -OutFile .agents\skills\ja-agent\SKILL.md
 ```
   </TabItem>
 </Tabs>
 
-## 2. High-Frequency Anti-Hallucination Checklist
+### Progressive-Disclosure Directory Layout
 
-| Wrong / Old `0.3.x` | Correct Ja 1.0.0 |
+```text
+skills/ja-agent/
+├── SKILL.md                         # Entry router: critical rules, anti-hallucination table, 12 module coordinates
+└── references/
+    ├── core-recipes.md              # -parameters, @JaTool objects/returns, streaming, Tree Session, OutputContracts, sub-runs
+    ├── hitl-and-durability.md       # SuspensionBatch, ask_user, ApprovalPolicy, OUTCOME_UNKNOWN, CancelResult, C0409, drain()
+    ├── starters-and-sse.md          # Spring Boot 3.5 / Solon 4.1 YAML, Jackson 2 rules, split POST /runs + SSE reconnect
+    ├── extensions-and-testing.md    # SKILL.md spec, JDBC 10 tables, MCP, Skills/JDBC Skills, Workspace, Docker, metrics, Testkit
+    └── error-codes.md               # Complete 28 JaErrorCode entries (A0100..C0409) & recovery actions
+```
+
+## 2. High-Frequency API Anti-Hallucination Checklist (Ja 1.0.0)
+
+| Common Mistake / Legacy `0.3.x` API | Correct Ja 1.0.0 API |
 | --- | --- |
-| `.sessionStore(store)` | **`.store(store)`** |
+| `Ja.agent().sessionStore(store)` | **`Ja.agent().store(store)`** |
 | `session.prompt(text, operationKey)` | **`session.start(RunRequest.builder().text(text).operationKey(opKey).build())`** |
-| `StructuredAgentRun<T>` / `.structuredResult()` | **`AgentRun<T>`** / **`.result()`** |
-| `pendingApprovals()` / `session.resume(...)` | **`session.openSuspension(runId)`** / **`session.submitSuspension(...)`** |
-| Single `POST /chat` starting run + SSE | Split **`POST /runs`** from **`GET /runs/{runId}/events`** |
-| Switching `operationKey` on `C0409` | Keep the **same** `operationKey` and reconcile |
-| Overriding 2-arg `ModelProvider.stream` | Override 3-arg **`stream(req, cancel, ModelEventSink)`** |
-| `JdbcSkillSchema.ddlScript(JdbcDialect)` | **`JdbcSkillSchema.ddlScript(Dialect)`** |
-| Guessing tool source from name prefix | **`AgentTool.origin()`** (`ToolOrigin`: `Local` / `Extension` / `Mcp`) |
+| `StructuredAgentRun<T>` / `.structuredResult()` | Unified **`AgentRun<T>`** / **`.result()`** → `CompletionStage<AgentResult<T>>` |
+| `session.pendingApprovals()` / `session.resume(...)` | **`session.openSuspension(runId)`** / **`session.submitSuspension(runId, batchId, submission)`** |
+| Single `POST /chat` starting a run and streaming SSE | Split **`POST /runs`** (idempotent `runId`) and **`GET /runs/{runId}/events`** (`Last-Event-ID`, `deliveryMode: REPLAY \| LIVE`) |
+| Retrying with a new `operationKey` after `C0409` | **Never switch keys!** Query the original `operationKey` to reconcile |
+| Assuming `requestCancel(...)` means terminal `CANCELLED` | Inspect **`CancelResult`** (distinguish `CANCEL_REQUESTED` from `CANCELLED`) |
+| Overriding 2-arg `ModelProvider.stream(req, cancel)` | Override 3-arg **`stream(req, cancel, ModelEventSink)`** |
+| Passing `JdbcDialect` to `JdbcSkillSchema.ddlScript(...)` | `JdbcAgentSchema.ddlScript(JdbcDialect)` vs **`JdbcSkillSchema.ddlScript(Dialect)`** |
+| Guessing tool source from name prefix | Use sealed **`ToolOrigin`** (`Local` / `Extension` / `Mcp`) via `AgentTool.origin()` |
+| Setting `maxCost` without pricing | **`RunBudget.effectiveCostPolicy()`** promotes to **`CostPolicy.REQUIRE_PRICING`** and fails fast |
+| `new FileSystemSkillSource(Path.of("skills"))` | **`new FileSystemSkillSource("fs", Path.of("skills"))`** (`sourceId` required) |
+| `new WorkspaceExtension(provider, policy)` | **`new WorkspaceExtension(provider)`** (single policy source `provider.policy()`) |
+| `new PromptSection(name, content, order)` | **`new PromptSection(name, order, content)`** (`order` before `content`) |
+| `run.events().onEvent(e -> ...)` expecting `AgentEvent` | Unwrap **`SequencedEvent<AgentEvent>`** via **`sequenced.event()`** |
+| Wiring only `.middleware(obs)` for live gauges | Wire both **`.middleware(obs)`** and **`.operationalMetrics(obs.metrics())`** |

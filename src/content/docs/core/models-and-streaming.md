@@ -1,6 +1,6 @@
 ---
 title: 模型层、多协议适配与流式路由
-description: 掌握 ja-ai 的 5 大原生流式协议、ModelEventSink、OkHttpTransportOptions、RetryDecision 与 PromptCachePolicy。
+description: 掌握 ja-ai 的 4 种原生线协议与 Mock、ModelEventSink、OkHttpTransportOptions、RetryDecision 与 PromptCachePolicy。
 ---
 
 <!-- @author kongweiguang -->
@@ -9,29 +9,41 @@ Ja 的底层模型通信全部收敛在独立模块 **`ja-ai`** 中。它不依�
 
 ## 1. 支持的协议与 `ModelRef`
 
-| `ModelApi` 常量值 | 内置 Provider 类 | 默认端点 | 适用厂商 |
+Ja 只内置 **4 种真实线路协议**（外加本地 `mock`）；厂商和网关不是独立的协议类型：
+
+| `ModelApi` 常量值 | 内置 Provider 类 | 默认端点 | 适用场景 |
 | --- | --- | --- | --- |
-| `openai-completions` | `OpenAiCompletionsProvider` | `https://api.openai.com/v1/chat/completions` | OpenAI、DeepSeek、通义千问、Kimi、GLM、vLLM、Ollama 及兼容网关 |
+| `openai-completions` | `OpenAiCompletionsProvider` | `https://api.openai.com/v1/chat/completions` | OpenAI Chat Completions 及实现该协议的厂商/网关（如 DeepSeek、通义千问、Kimi、GLM、vLLM、Ollama） |
 | `openai-responses` | `OpenAiResponsesProvider` | `https://api.openai.com/v1/responses` | OpenAI Responses API（原生思维链与工具调用） |
-| `anthropic-messages` | `AnthropicMessagesProvider` | `https://api.anthropic.com/v1/messages` | Anthropic Claude（含 Extended Thinking 与缓存断点） |
-| `google-gemini` | `GoogleGeminiProvider` | `https://generativelanguage.googleapis.com/v1beta/models/{id}:streamGenerateContent?alt=sse` | Google Gemini 原生流式协议（要求显式终态 `finishReason`，提前 EOF 报 `C0200`） |
+| `anthropic-messages` | `AnthropicMessagesProvider` | `https://api.anthropic.com/v1/messages` | Anthropic Claude（含 Extended Thinking 与缓存断点）及实现该协议的厂商/网关 |
+| `google-gemini` | `GoogleGeminiProvider` | `https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse` | Google Gemini 原生流式协议（要求显式终态 `finishReason`，提前 EOF 报 `C0200`） |
 | `mock` | `MockModelProvider` | `http://localhost/mock` | 本地零凭据确定性测试 |
 
 ```java
 import io.github.kongweiguang.ja.ai.model.ModelCapabilities;
 import io.github.kongweiguang.ja.ai.model.ModelRef;
 
+// 4 种真实协议共享对称工厂：官方默认 / 自定义 baseUrl / 自定义 baseUrl + credentialId
 ModelRef gpt = ModelRef.openAi("gpt-4.1-mini");
 ModelRef gptResponses = ModelRef.openAiResponses("gpt-4.1");
 ModelRef claude = ModelRef.anthropic("claude-sonnet-4-5");
 ModelRef gemini = ModelRef.gemini("gemini-2.5-flash");
-ModelRef deepseek = ModelRef.openAiCompatible(
-        "deepseek", "deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY");
-ModelRef customVision = deepseek.withCapabilities(ModelCapabilities.openAiOfficialDefaults());
+
+// 自定义厂商/网关只需选择匹配协议并传入 baseUrl（可选指定 credentialId 与 provider 标识）
+String baseUrl = System.getenv("LLM_BASE_URL");
+ModelRef deepseekOpenAi = ModelRef.openAi("deepseek-chat", baseUrl, "DEEPSEEK_API_KEY")
+        .withProvider("deepseek");
+ModelRef deepseekAnthropic = ModelRef.anthropic(
+                "deepseek-chat", "https://api.deepseek.com/anthropic", "DEEPSEEK_API_KEY")
+        .withProvider("deepseek");
+// 自定义 Origin 默认使用 conservative()；确认网关支持视觉/原生 Schema 后显式开启
+ModelRef customVision = deepseekOpenAi.withCapabilities(ModelCapabilities.openAiOfficialDefaults());
 ```
 
-:::tip[为什么 `openAiCompatible(...)` 默认使用保守能力？]
-不同兼容网关对 `response_format: json_schema`、图片/PDF 多模态及思考参数的支持参差不齐。`ModelRef.openAiCompatible(...)` 默认使用保守能力声明，确保结构化输出自动回退到稳定的 `TOOL_FALLBACK` 策略；确认网关支持后再通过 `.withCapabilities(...)` 显式开启。
+:::tip[按 Origin 自动选择兼容与能力声明]
+4 种真实协议都遵循统一的 Origin 感知默认值：官方 HTTPS Origin 自动使用默认环境变量密钥标识（`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY`）、`CompatibilityProfile.standard()` 与官方 `ModelCapabilities`；自定义 Origin 默认 `credentialId = null`（除非显式传入）、`CompatibilityProfile.conservative()` 与 `ModelCapabilities.conservative()`。自定义 Origin 默认使用保守能力声明，确保结构化输出自动回退到稳定的 `TOOL_FALLBACK` 策略；确认能力后再通过 `.withCapabilities(...)` 显式开启。
+
+端点统一由 `ModelRouteSupport.resolveEndpoint(api, model, baseOrEndpoint)` 解析：未传时使用官方默认端点；传入版本化基址时追加对应资源路径；传入裸 Origin 或任意前缀时追加默认版本前缀与资源路径；已经是完整端点则保持原样（幂等），后缀冲突则快速失败。`.withEndpoint(URI)` 会清空 `credentialId` 并在 Origin 或 userinfo 变化时重新计算兼容配置与能力声明。
 :::
 
 ## 2. 凭据解析（`CredentialResolver`）

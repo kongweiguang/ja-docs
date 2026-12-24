@@ -1,30 +1,66 @@
 ---
 title: Spring Boot Integration
-description: Auto-configure Ja 1.0 in Spring Boot 3.5 with JDBC store, ModelRouteResolver, split POST /runs + reconnectable SSE, and JaAgentHealthIndicator.
+description: Integrate Spring Boot 3.5 with ja-agent-spring-boot-starter—JDBC auto-config, ModelRouteResolver, split POST /runs + reconnectable SSE, Actuator health check, and complete YAML reference.
 ---
 
 {/* @author kongweiguang */}
 
-Add `io.github.kongweiguang:ja-agent-spring-boot-starter:1.0.0` (+ `spring-boot-starter-web` for SSE, and optional `ja-agent-store-jdbc` for JDBC persistence).
+`ja-agent-spring-boot-starter` delivers out-of-the-box auto-configuration for **Spring Boot 3.5** (baseline `3.5.14`) while keeping `ja-ai` and `ja-agent-core` completely free of Spring dependencies.
 
-## Production `application.yml`
+With the starter you get:
+- Declarative `ja.agent.*` properties in `application.yml` for model (`temperature`), store (`MEMORY` / `JSONL` / `JDBC`), HTTP pool (`http.*`), bounded queues (`pending-queue.*`), cost policy (`budget.cost-policy`), compaction, retries, loop guard, admission limits, approvals, sub-runs, attachments, and SSE;
+- **`ModelRouteResolver`** to resolve official protocol default base URLs and credential IDs without silently inheriting primary credentials across origins or protocols;
+- Proxy-aware `@JaTool` scanning across any Spring `@Component` / `@Service`;
+- Automatic wiring of host-declared `AgentStore`, `AgentExtension`, `AgentMiddleware`, `ToolGuardrail`, and `RunProfile` beans (plus `OtelExecutionTraceBridge` and Actuator `JaAgentHealthIndicator`);
+- Injectable `AgentSseBridge` for Spring MVC controllers supporting 3-segment `Last-Event-ID` reconnection that **never cancels background runs on disconnect**.
+
+## 1. Add Dependencies
+
+```xml
+<dependencies>
+  <!-- Ja Spring Boot Starter (transitively includes ja-ai and ja-agent-core) -->
+  <dependency>
+    <groupId>io.github.kongweiguang</groupId>
+    <artifactId>ja-agent-spring-boot-starter</artifactId>
+    <version>1.0.0</version>
+  </dependency>
+
+  <!-- Required only when exposing SSE endpoints via Spring MVC -->
+  <dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-web</artifactId>
+  </dependency>
+
+  <!-- Optional: multi-node JDBC persistence (pair with ja.agent.store.type: jdbc) -->
+  <dependency>
+    <groupId>io.github.kongweiguang</groupId>
+    <artifactId>ja-agent-store-jdbc</artifactId>
+    <version>1.0.0</version>
+  </dependency>
+</dependencies>
+```
+
+## 2. Recommended Production `application.yml`
 
 ```yaml
 ja:
   agent:
+    enabled: true
+    system-prompt: "You are a careful backend business assistant."
+    max-turns: 16
     model:
-      provider: deepseek
+      provider: deepseek          # optional; defaults to null and inferred from api
       name: deepseek-chat
       api: openai-completions
-      endpoint: https://api.deepseek.com/v1/chat/completions
-      credential-id: DEEPSEEK_API_KEY # default is null (ModelRouteResolver handles official origins)
+      base-url: ${JA_LLM_BASE_URL} # e.g. https://api.deepseek.com/v1; omitted uses official default base URL
+      credential-id: DEEPSEEK_API_KEY # default is null (official HTTPS origins auto-match issuer env var)
       temperature: 0.2
+      thinking-level: OFF
+      max-tokens: 4096
     store:
-      type: jdbc # MEMORY (default) | JSONL | JDBC (requires ja-agent-store-jdbc + DataSource)
-      auto-install-schema: false # verify schema at startup; install DDL explicitly in prod
-    # auto-recovery is tri-state: omitted/null defaults to true for JDBC, false otherwise
-    sse:
-      max-timeout: 10m
+      type: jdbc                 # MEMORY (default) | JSONL | JDBC (requires ja-agent-store-jdbc + DataSource)
+      auto-install-schema: false # verify only in prod; manage DDL via Flyway/Liquibase
+    # auto-recovery is tri-state Boolean: omitted/null defaults to true for JDBC, false for MEMORY/JSONL
     http:
       connect-timeout: 10s
       read-timeout: 120s
@@ -37,14 +73,77 @@ ja:
       max-items: 64
       max-bytes: 2097152
     budget:
-      cost-policy: track-if-available # promoted to REQUIRE_PRICING when max-cost is set
+      cost-policy: track-if-available # promoted to REQUIRE_PRICING automatically when max-cost-amount & max-cost-currency are set
+    compaction:
+      enabled: true
+      context-window-tokens: 128000
+      output-reserve-tokens: 8192
+      auto-compact-threshold: 0.80
+      summary:
+        mode: DETERMINISTIC      # DETERMINISTIC | MODEL | AUTO
+    sse:
+      buffer-size: 256
+      heartbeat-interval: 15s
+      max-timeout: 10m
 ```
 
-## Split `POST /runs` & Reconnectable `GET /runs/{runId}/events`
+:::tip[About `ModelRouteResolver`, `base-url` & default `credential-id`]
+In Ja 1.0, `ja.agent.model.provider` defaults to **`null`** (inferred from `api`), and `ja.agent.model.credential-id` defaults to **`null`**. When `base-url` or `credential-id` is omitted, `ModelRouteResolver` resolves defaults only for official HTTPS origins (`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini` / `mock`); custom origins default to `credentialId = null` (unless explicitly supplied) with `CompatibilityProfile.conservative()` and `ModelCapabilities.conservative()`.
+Moreover, **compaction summary models (including `ja.agent.compaction.summary.model-base-url`) never silently inherit primary model credentials across origins or protocols**—specify `credential-id` explicitly for custom proxies or cross-vendor routing.
+:::
+
+## 3. Register `@JaTool` & Split Reconnectable SSE Endpoints
+
+### Declare a Tool Bean
+
+`JaToolBeanScanner` runs as a lowest-precedence `BeanPostProcessor` (after Spring AOP proxies are created), scanning `@JaTool` methods automatically. For `@Transactional` or custom AOP beans, it preserves the proxy call chain and falls back to the singleton target only when proxy classes strip annotations (never unwrapping non-singleton proxies).
 
 ```java
+import io.github.kongweiguang.ja.agent.tool.JaParam;
+import io.github.kongweiguang.ja.agent.tool.JaTool;
+import io.github.kongweiguang.ja.agent.tool.ToolCallContext;
+import org.springframework.stereotype.Component;
+
+@Component
+public class OrderTools {
+
+    @JaTool(name = "query_order", description = "Look up order status", readOnly = true)
+    public String queryOrder(
+            @JaParam(description = "Order ID") String orderId,
+            ToolCallContext ctx) {
+        return "tenant=" + ctx.sessionKey().tenantId() + ", order=" + orderId + ", status=PAID";
+    }
+}
+```
+
+### Production Best Practice: Split `POST /runs` & `GET /runs/{runId}/events`
+
+**Do not** collapse run creation and SSE streaming into a single `POST /chat` endpoint—network retries or page reloads easily duplicate runs or drop events. Always split into:
+1. **`POST /runs`**: accepts client `operationKey` to create/start idempotently, returning `202 Accepted` and `runId` immediately;
+2. **`GET /runs/{runId}/events`**: subscribes or reconnects via `Last-Event-ID` (`journalCursor:streamEpoch:liveSequence`), carrying `deliveryMode: REPLAY | LIVE`.
+
+```java
+import io.github.kongweiguang.ja.agent.AgentRuntime;
+import io.github.kongweiguang.ja.agent.run.AgentRun;
+import io.github.kongweiguang.ja.agent.run.RunKey;
+import io.github.kongweiguang.ja.agent.run.RunRequest;
+import io.github.kongweiguang.ja.agent.session.SessionKey;
+import io.github.kongweiguang.ja.agent.spring.web.AgentSseBridge;
+import java.time.Duration;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
 @RestController
 public class RunController {
+
     private final AgentRuntime runtime;
     private final AgentSseBridge sseBridge;
 
@@ -56,9 +155,10 @@ public class RunController {
     public record CreateRunRequest(String sessionId, String prompt, String operationKey) {}
     public record CreateRunResponse(String sessionId, String runId, String state) {}
 
-    // On C0409 (RUN_ADMISSION_OUTCOME_UNKNOWN), never switch operationKey — query the original key.
+    // 1. Idempotent create/start; on C0409 (RUN_ADMISSION_OUTCOME_UNKNOWN) never switch operationKey
     @PostMapping("/runs")
     public ResponseEntity<CreateRunResponse> createRun(@RequestBody CreateRunRequest request) {
+        // Extract trusted tenantId and userId from your auth context in production
         SessionKey sessionKey = new SessionKey("tenant-acme", "user-42", request.sessionId());
         AgentRun<String> run = runtime.openSession(sessionKey).start(RunRequest.<String>builder()
                 .text(request.prompt())
@@ -68,7 +168,7 @@ public class RunController {
                 .body(new CreateRunResponse(run.sessionId(), run.runId(), run.state().name()));
     }
 
-    // Dual-cursor Last-Event-ID: journalCursor:streamEpoch:liveSequence; wire frames carry deliveryMode: REPLAY | LIVE.
+    // 2. Subscribe or reconnect SSE (Last-Event-ID format: journalCursor:streamEpoch:liveSequence)
     @GetMapping(path = "/runs/{runId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter streamRun(
             @PathVariable String runId,
@@ -80,8 +180,94 @@ public class RunController {
 }
 ```
 
-## Auto-Configured Extras
+:::caution[Handling `C0409` (`RUN_ADMISSION_OUTCOME_UNKNOWN`)]
+If `session.start(...)` hits a timeout or disconnect at the admission persistence boundary and throws `C0409`, the run may already be committed. **Never retry with a new `operationKey`**—query the original `operationKey` to reconcile. See [Error Codes & Troubleshooting](/en/reference/error-codes).
+:::
 
-- **`ModelRouteResolver`**: resolves official endpoints and credentials only; summary models never silently inherit primary credentials across differing origins or protocols.
-- **`OtelExecutionTraceBridge`** & **`operationalMetrics`**: wired automatically when `ja-agent-observability` and `MeterRegistry` are present.
-- **`JaAgentHealthIndicator`**: reports `RuntimeState` (`RUNNING` / `DRAINING` / `CLOSING` / `CLOSED`) for Kubernetes readiness probes.
+### How `AgentSseBridge` Works
+
+- **3-segment `Last-Event-ID` cursor**: each frame carries `journalCursor:streamEpoch:liveSequence` (e.g. `4:1:12`) and `deliveryMode: REPLAY | LIVE`. On reconnect, it subscribes live first, replays persisted milestones by page with deduplication, and transitions seamlessly to live delivery. Malformed cursors fall back safely to `0:0:0`.
+- **Per-connection bounded buffer**: each SSE connection has its own bounded queue (default `256`) and dedicated virtual-thread writer loop. Slow clients never stall model streaming or other clients; buffer overflow or `streamEpoch` changes emit `stream.gap` so the client refreshes its snapshot.
+- **Heartbeat & terminal completion**: sends `event: heartbeat` / `data: {}` every `ja.agent.sse.heartbeat-interval` (default `15s`) and completes `SseEmitter` cleanly on terminal events.
+- **Disconnect keepalive**: closing the tab, network drops, timeouts, or `bridge.close()` release only the subscription—**never aborting the background `AgentRun`**.
+
+## 4. Auto-Configuration, Health Indicator & SPI Hooks
+
+All auto-configurations are gated by `ja.agent.enabled=true`:
+
+1. **`JaAgentObservabilityAutoConfiguration`**: when `ja-agent-observability` and a `MeterRegistry` bean exist and `ja.agent.observability.enabled=true`, wires `ObservabilityMiddleware`, `operationalMetrics(observability.metrics())`, and optional `OtelExecutionTraceBridge`.
+2. **`JaAgentAutoConfiguration`**: registers default beans (`@ConditionalOnMissingBean`), supports `ja.agent.store.type=jdbc` for `JdbcAgentStore`, and gathers all host-declared extensions.
+3. **`JaAgentWebAutoConfiguration`**: registers `AgentSseBridge` when Spring MVC `SseEmitter` and `EventDelivery` are present.
+4. **`JaAgentHealthIndicator`**: registered when Spring Boot Actuator is present, reporting `RuntimeState` (`RUNNING` / `DRAINING` / `CLOSING` / `CLOSED`) so Kubernetes `readinessProbe` pulls pods out during two-phase draining.
+
+### Host-Declared Beans Automatically Wired
+
+| Bean Type | Wiring Mode | Purpose |
+| --- | --- | --- |
+| `AgentStore` | Single override | Replace default Memory/JSONL/JDBC `AgentStore` |
+| `CredentialResolver` / `RetryPolicy` / `HttpTransport` / `ProviderRegistry` | Single override | Custom secret vault (Vault/KMS), retry policy, or HTTP proxy |
+| `ModelProvider` | Multi-bean ordered | Add or override model protocol adapters |
+| `AgentTool` / `@JaTool` bean | Multi-bean ordered | Register programmatic or annotated tools |
+| `AgentExtension` | Multi-bean ordered | Mount `McpExtension`, `SkillsExtension`, `WorkspaceExtension`, etc. |
+| `AgentMiddleware` | Multi-bean ordered | Mount interceptors (including auto-configured `ObservabilityMiddleware`) |
+| `ToolGuardrail` | Multi-bean ordered | Mount global tool safety guardrails |
+| `ContextContributor` / `PromptSection` | Multi-bean ordered | Inject dynamic context or static prompt sections |
+| `RunProfile` / `OutputContract<?>` | Multi-bean ordered | Pre-register profile templates and structured-output contracts |
+| `TurnPlanner` / `ModelRouter` / `CostEstimator` / `ExecutionTraceBridge` | Single override | Customize routing, pricing, turn planning, or OTel trace bridging |
+| `TokenEstimator` / `SummaryGenerator` / `CompactionStrategy` | Single override | Customize token estimation, summaries, or compaction |
+| `ApprovalPolicy` / `SubRunPolicy` / `LiveEventChannel` / `Clock` | Single override | Override approval/sub-run policies, event bus, or test clock |
+| `AgentRuntimeCustomizer` | Multi-bean by `@Order` | Final programmatic hook before `builder.build()` |
+
+## 5. Complete `ja.agent.*` Configuration Reference
+
+### Top-Level Core Properties
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `ja.agent.enabled` | `boolean` | `true` | Enable Ja auto-configuration |
+| `ja.agent.system-prompt` | `String` | `""` | Default system prompt |
+| `ja.agent.default-profile` | `String` | `null` | Default active `RunProfile` ID |
+| `ja.agent.max-turns` | `int` | `16` | Max reasoning turns per run |
+| `ja.agent.shutdown-timeout` | `Duration` | `15s` | Max wait when closing `AgentRuntime` |
+| `ja.agent.executing-claim-lease` | `Duration` | `60s` | Execution lease duration for crash recovery |
+| `ja.agent.auto-recovery` | `Boolean` | **Tri-state**: JDBC `true`, else `false` | Enable background crash recovery scanner |
+| `ja.agent.recovery-interval` | `Duration` | `30s` | Recovery scanner interval |
+| `ja.agent.max-cached-sessions` | `int` | `1024` | Max cached in-memory session handles |
+| `ja.agent.steering-mode` | `QueueDrainMode` | `ONE_AT_A_TIME` | Steering queue drain mode (`ja.agent.run.QueueDrainMode`) |
+| `ja.agent.follow-up-mode` | `QueueDrainMode` | `ONE_AT_A_TIME` | Follow-up queue drain mode |
+
+### Model, Store, HTTP & Retry
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `ja.agent.model.provider` | `String` | **`null`** | Provider identifier (defaults to `null`, inferred from `api`) |
+| `ja.agent.model.name` | `String` | **`null`** | Model name; defaults to `gpt-4.1-mini` only for `openai-completions` / `openai-responses` without `base-url`, `mock` for `mock`, required otherwise |
+| `ja.agent.model.api` | `String` | `openai-completions` | Wire protocol (`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini` / `mock`) |
+| `ja.agent.model.base-url` | `String` | Derived for official origins | Custom vendor/gateway base URL; supports Gemini `{model}` template |
+| `ja.agent.model.credential-id` | `String` | **`null`** | Credential ID (official HTTPS origins auto-match issuer env var) |
+| `ja.agent.model.api-key` | `String` | `null` | Local dev override (redacted; never hardcode in prod) |
+| `ja.agent.model.temperature` | `Double` | `null` | Sampling temperature override (persisted in `RunProfileSnapshot`) |
+| `ja.agent.model.thinking-level` | `ThinkingLevel` | `OFF` | Reasoning effort (`OFF` / `LOW` / `MEDIUM` / `HIGH`) |
+| `ja.agent.model.max-tokens` | `Integer` | `null` | Max output tokens |
+| `ja.agent.store.type` | `StoreType` | `MEMORY` | Storage backend: `MEMORY` / `JSONL` / **`JDBC`** |
+| `ja.agent.store.directory` | `String` | `${java.io.tmpdir}/ja-agent-sessions` | Directory for `JSONL` store |
+| `ja.agent.store.auto-install-schema` | `boolean` | **`false`** | Auto-create tables on startup in `JDBC` mode (keep `false` in prod) |
+| `ja.agent.http.*` | `OkHttpTransportOptions` | `10s / 120s / 30s / null / 128 / 64 / 16 / 5m` | `connect-timeout` / `read-timeout` / `write-timeout` / `call-timeout` / `max-requests` / `max-requests-per-host` / `max-idle-connections` / `keep-alive-duration` |
+| `ja.agent.retry.*` | — | `max-attempts=3`, `initial-delay=300ms`, `max-delay=10s` | Exponential backoff honoring `Retry-After` and remaining deadline |
+
+### Governance, Queues, Compaction, SSE & Observability
+
+| Group | Key Properties & Defaults |
+| --- | --- |
+| `ja.agent.pending-queue.*` | `max-items=64`, `max-bytes=2097152` (2 MiB) |
+| `ja.agent.budget.*` | `max-model-calls` / `max-tool-calls` / `max-input-tokens` / `max-output-tokens` / `max-total-tokens` / `max-active-duration` / `deadline` / `max-cost-amount` + `max-cost-currency` / `cost-policy=track-if-available` (auto-promoted to `REQUIRE_PRICING` when `max-cost` is set) |
+| `ja.agent.compaction.*` | `enabled=true`, `context-window-tokens=128000`, `output-reserve-tokens=8192`, `auto-compact-threshold=0.80`, `keep-recent-turns=4`, `summary.mode=DETERMINISTIC`, `overflow-recovery.enabled=true` |
+| `ja.agent.tool-execution.*` | `timeout=30s`, `mode=PARALLEL`, `max-concurrent=8`, `max-replay-attempts=1` |
+| `ja.agent.loop-guard.*` | `enabled=true`, `window-size=8`, `repeat-threshold=3`, `consecutive-failure-threshold=3`, `exempt-tools=[ask_user, wait_subtasks]` |
+| `ja.agent.prompt-cache.*` | `mode=OFF`, `cache-key=null`, `retention=null`, `cache-system-prompt=false`, `cache-tools=false`, `cache-history-breakpoint=false` |
+| `ja.agent.admission.*` | `max-global-concurrent-runs=64`, `max-tenant-concurrent-runs=16`, `max-concurrent-tools-per-run=4`, `max-global-concurrent-tools=32`, `acquire-timeout=10s` |
+| `ja.agent.approval.*` | `timeout=24h`, `policy-revision=v1`, `required-tools=[]` |
+| `ja.agent.subrun.*` | `max-depth=2`, `max-concurrent-children=4`, `inherit-attachments=false`, `enable-subtask-tool=false`, `allowed-tools=[]` |
+| `ja.agent.attachments.*` | `max-file-bytes=10485760`, `max-request-bytes=26214400`, `max-attachments-per-message=8`, `max-attachments-per-request=16` |
+| `ja.agent.sse.*` | `buffer-size=256`, `heartbeat-interval=15s`, `max-timeout=10m` |
+| `ja.agent.observability.*` | `enabled=true`, `metrics-enabled=true`, `tracing-enabled=false`, `histogram-enabled=false`, `allowed-providers=[openai, anthropic, google, mock]` |

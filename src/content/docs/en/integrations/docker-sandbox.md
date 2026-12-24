@@ -1,14 +1,49 @@
 ---
-title: Docker Sandbox
-description: CLI-backed Docker sandbox implementing WorkspaceProvider with DockerSecurityPolicy, ref-counted reuse, and OUTCOME_UNKNOWN mapping.
+title: Docker Sandbox (ja-agent-sandbox-docker)
+description: Zero-heavy-dependency Docker CLI sandbox with network=none default, DockerSecurityPolicy hardening, ref-counted container reuse, and OUTCOME_UNKNOWN mapping.
 ---
 
 <!-- @author kongweiguang -->
 
+`ja-agent-sandbox-docker` implements the exact same `WorkspaceProvider` SPI as `ja-agent-workspace`—swap `LocalWorkspaceProvider` for `DockerWorkspaceProvider` and isolate file I/O and command execution inside controlled Docker containers without changing a single line of agent or tool code.
+
+## 1. Dependencies & Quick Setup
+
+```xml
+<dependency>
+  <groupId>io.github.kongweiguang</groupId>
+  <artifactId>ja-agent-sandbox-docker</artifactId>
+  <version>1.0.0</version>
+</dependency>
+```
+
 ```java
-var docker = new DockerWorkspaceProvider(DockerSandboxOptions.builder("alpine:3.20").build());
+import io.github.kongweiguang.ja.agent.sandbox.docker.DockerSandboxOptions;
+import io.github.kongweiguang.ja.agent.sandbox.docker.DockerWorkspaceProvider;
+import io.github.kongweiguang.ja.agent.workspace.WorkspaceExtension;
+
+var docker = new DockerWorkspaceProvider(
+        DockerSandboxOptions.builder("alpine:3.20").build());
 WorkspaceExtension dockerExt = new WorkspaceExtension(docker);
 ```
 
-- **`DockerSecurityPolicy` defaults**: `network=none`, `--cap-drop=ALL`, `--security-opt=no-new-privileges:true`, `--pids-limit=256`, bounded `tmpfs` when `readOnlyRootfs=true`, `ja.namespace` / `ja.owner` labels, `cpus=1`, `memory=512m`.
-- **Lifecycle**: Per-session locking, ref-counted reusable containers, TTL expiry, tainted-container eviction, clamped command timeouts, and `ToolOutcomeUnknownException` mapping on post-dispatch timeouts or daemon disconnects.
+## 2. `DockerSecurityPolicy` Safe Defaults
+
+Ja 1.0 ships hardened **`DockerSecurityPolicy`** defaults:
+- **`networkMode = "none"`**: completely disables networking;
+- **`--cap-drop=ALL`**: drops all Linux capabilities;
+- **`--security-opt=no-new-privileges:true`**: blocks privilege escalation;
+- **`--pids-limit=256`**: prevents fork bombs;
+- **Bounded `tmpfs`**: mounts size-limited writable `/workspace` `tmpfs` when `readOnlyRootfs` is enabled;
+- **Provenance labels**: attaches `ja.namespace` / `ja.owner` labels to simplify orphan container cleanup;
+- **Resource limits**: defaults to `cpus = "1"` and `memory = "512m"`.
+
+## 3. Container Reuse, Eviction & `OUTCOME_UNKNOWN`
+
+- **Ref-counted reuse & tainted eviction**: `DockerWorkspaceProvider` locks per session, reference-counts reused containers, reclaims TTL-expired instances, and evicts tainted containers automatically.
+- **Clamped timeouts & process kill**: tracks processes via `JA_EXECUTION_KEY` to issue `SIGTERM`/`SIGKILL`; `DockerCommandExecutor` clamps command timeouts.
+- **Automatic `ToolOutcomeUnknownException`**: timeouts or Docker daemon disconnects after dispatch throw `ToolOutcomeUnknownException`, routing the run to `OUTCOME_UNKNOWN` operator reconciliation.
+
+:::caution[Clear Security Boundary]
+The Docker sandbox isolates only file and command operations submitted through the `Workspace` SPI. Ordinary host-JVM `@JaTool` methods still run in the host process and must be protected by business authorization and `ToolGuardrail`.
+:::
