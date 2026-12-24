@@ -66,7 +66,7 @@ function prefixBaseLinksIntegration() {
 }
 
 export default defineConfig({
-	site: 'https://kongweiguang.github.io',
+	site: 'https://open-ja.github.io',
 	base: BASE_PATH,
 	integrations: [
 		// astro-mermaid MUST be registered before Starlight so Sätteri transforms ```mermaid blocks first.
@@ -94,10 +94,10 @@ export default defineConfig({
 				en: { label: 'English', lang: 'en' },
 			},
 			social: [
-				{ icon: 'github', label: 'GitHub', href: 'https://github.com/kongweiguang/Ja' },
+				{ icon: 'github', label: 'GitHub', href: 'https://github.com/open-ja/Ja' },
 			],
 			editLink: {
-				baseUrl: 'https://github.com/kongweiguang/ja-docs/edit/main/',
+				baseUrl: 'https://github.com/open-ja/ja-docs/edit/main/',
 			},
 			lastUpdated: true,
 			customCss: ['./src/styles/custom.css'],
