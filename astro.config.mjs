@@ -85,6 +85,7 @@ export default defineConfig({
 			logo: {
 				src: './src/assets/ja-icon.png',
 				alt: 'Ja',
+				replacesTitle: true,
 			},
 			favicon: '/favicon.png',
 			defaultLocale: 'root',
