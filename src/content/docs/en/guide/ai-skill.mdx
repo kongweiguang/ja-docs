@@ -1,0 +1,54 @@
+---
+title: AI Coding Skill & llms.txt
+description: Install the official Ja 1.0 progressive-disclosure Agent Skill with npx skills add kongweiguang/Ja or consume llms.txt directly.
+---
+
+{/* @author kongweiguang */}
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+## 1. Install the Official `ja-agent` Skill
+
+<Tabs>
+  <TabItem label="npx skills add (Recommended)">
+```bash
+npx skills add kongweiguang/Ja
+```
+  </TabItem>
+  <TabItem label="curl (Single-file SKILL.md)">
+```bash
+mkdir -p .agents/skills/ja-agent
+curl -fsSL https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md \
+  -o .agents/skills/ja-agent/SKILL.md
+```
+  </TabItem>
+  <TabItem label="PowerShell (Windows)">
+```powershell
+New-Item -ItemType Directory -Force -Path .agents\skills\ja-agent | Out-Null
+Invoke-WebRequest -Uri https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md `
+  -OutFile .agents\skills\ja-agent\SKILL.md
+```
+  </TabItem>
+</Tabs>
+
+## 2. AI-Native `llms.txt` Endpoints
+
+- [`llms.txt`](/llms.txt) — concise structured index for coding agents
+- [`llms-small.txt`](/llms-small.txt) — compact token-efficient docs
+- [`llms-full.txt`](/llms-full.txt) — complete concatenated documentation
+
+Every documentation page also includes built-in **Copy Markdown** and **Open in ChatGPT / Claude** actions.
+
+## 3. High-Frequency Anti-Hallucination Checklist
+
+| Wrong / Old `0.3.x` | Correct Ja 1.0.0 |
+| --- | --- |
+| `.sessionStore(store)` | **`.store(store)`** |
+| `session.prompt(text, operationKey)` | **`session.start(RunRequest.builder().text(text).operationKey(opKey).build())`** |
+| `StructuredAgentRun<T>` / `.structuredResult()` | **`AgentRun<T>`** / **`.result()`** |
+| `pendingApprovals()` / `session.resume(...)` | **`session.openSuspension(runId)`** / **`session.submitSuspension(...)`** |
+| Single `POST /chat` starting run + SSE | Split **`POST /runs`** from **`GET /runs/{runId}/events`** |
+| Switching `operationKey` on `C0409` | Keep the **same** `operationKey` and reconcile |
+| Overriding 2-arg `ModelProvider.stream` | Override 3-arg **`stream(req, cancel, ModelEventSink)`** |
+| `JdbcSkillSchema.ddlScript(JdbcDialect)` | **`JdbcSkillSchema.ddlScript(Dialect)`** |
+| Guessing tool source from name prefix | **`AgentTool.origin()`** (`ToolOrigin`: `Local` / `Extension` / `Mcp`) |

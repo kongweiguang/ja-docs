@@ -1,0 +1,25 @@
+---
+title: End-to-End Cookbook
+description: Copy-pasteable Ja 1.0 recipes for HITL refund approval with structured output, multi-tenant SaaS wiring, and TypeScript SSE reconnect.
+---
+
+{/* @author kongweiguang */}
+
+See the full Chinese cookbook for extended commentary: [Cookbook (ZH)](/guide/cookbook).
+
+## Recipe 1: Refund HITL Approval + Guardrail + Structured `RefundResolution`
+
+Register `OutputContract` on `AgentRuntime.Builder.outputContract(contract)` if runs may recover across restarts, enforce business rules in `ToolGuardrail`, and poll `session.openSuspension(run.runId())` inside a bounded, terminal-aware loop matching `item.request() instanceof ApprovalRequest`.
+
+## Recipe 2: Multi-Tenant SaaS (Spring Boot + JDBC + Scoped Skills + 37 Metrics)
+
+- Configure `ja.agent.store.type: jdbc` with `auto-install-schema: false` and call `JdbcAgentSchema.verify(dataSource)` at startup.
+- Use `SkillsExtension.scoped(sessionKey -> ...)` backed by `JdbcSkillSource(dataSource, SkillScope.forTenant(tenantId))`.
+- Wire **both** `.middleware(observability)` and `.operationalMetrics(observability.metrics())` alongside `.traceBridge(JaObservability.otelTraceBridge())`.
+
+## Recipe 3: Reconnectable SSE Client (TypeScript)
+
+1. Generate one stable `operationKey` per user submission and call `POST /runs` (on `C0409`, reconcile with the **same** `operationKey`).
+2. Connect to `GET /runs/{runId}/events?sessionId=...` with header `Last-Event-ID: <journalCursor:streamEpoch:liveSequence>`.
+3. On `event: stream.gap`, fetch a fresh run snapshot from your backend to resync UI state.
+4. On network drop, reconnect with the latest `Last-Event-ID` — background runs keep executing untouched.

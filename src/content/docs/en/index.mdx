@@ -1,0 +1,98 @@
+---
+title: Ja 1.0
+description: A minimal, pure Java 21 backend AI Agent runtime framework—Pi dual-loop execution, durable tool ledgers, unified HITL suspension, multi-tenant JDBC, Skills, and sandboxed workspaces.
+template: splash
+hero:
+  title: Ja 1.0
+  tagline: Minimal pure Java 21 backend AI Agent runtime—zero vendor SDK lock-in, durable tool ledgers, unified HITL suspension, and a modular extension ecosystem.
+  layout: media-left
+  announcement:
+    text: v1.0.0 Released · Supports npx skills add & llms.txt
+    link: /ja-docs/en/guide/ai-skill/
+  image:
+    file: ../../../assets/ja-icon.png
+    alt: Ja framework icon
+  actions:
+    - text: Quickstart
+      link: /ja-docs/en/guide/quickstart/
+      variant: primary
+    - text: Cookbook
+      link: /ja-docs/en/guide/cookbook/
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/kongweiguang/Ja
+      variant: minimal
+---
+
+{/* @author kongweiguang */}
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## One Command to Teach Your AI Coding Assistant Ja 1.0
+
+```bash
+# Install the progressive-disclosure Agent Skill into Claude Code, Cursor, Codex, Antigravity, etc.
+npx skills add kongweiguang/Ja
+```
+
+:::tip[AI-Native Documentation]
+Every page includes **Copy Markdown / Open in ChatGPT / Open in Claude** actions in the header. For full-site context, consume [`llms.txt`](/llms.txt) or [`llms-full.txt`](/llms-full.txt).
+:::
+
+<CardGrid stagger>
+  <Card title="Pure Java 21, Zero Vendor SDK Lock-in" icon="rocket">
+    Built on JDK 21 virtual threads, records, and sealed interfaces. Zero Spring, Solon, JDBC, or Micrometer dependencies in core modules, with native OpenAI, Anthropic, and Gemini streaming adapters.
+  </Card>
+  <Card title="6-Phase RunEngine & Tree Sessions" icon="list-format">
+    Pi dual-loop execution with Steering / Follow-up queues, append-only tree sessions, zero-copy branching, CAS optimistic locking, and 3-tier progressive context compaction.
+  </Card>
+  <Card title="Durable Tool Ledgers & Recovery" icon="approve-check-circle">
+    Every tool batch commits ToolIntents atomically before side effects begin. ExecutionFence prevents split-brain writes, with automated recovery, durable cancellation, and OUTCOME_UNKNOWN reconciliation.
+  </Card>
+  <Card title="Unified HITL Suspension & Ask User" icon="comment-alt">
+    One SuspensionBatch handles tool approvals, structured ask_user forms, and child-run waits—releasing leases cleanly and resuming across requests or cluster nodes.
+  </Card>
+  <Card title="Typed Structured Output & Multimodal" icon="puzzle">
+    Draft 2020-12 JSON Schema validation into Java Records with bounded self-correction, plus native image/PDF validation and tenant-scoped binary storage.
+  </Card>
+  <Card title="7 Extensions & Dual Starters" icon="setting">
+    Compose multi-tenant JDBC (ja_schema_version + 10 tables), MCP, filesystem/JDBC Skills, pure-JDK Workspace, Docker Sandbox, 37 Micrometer metrics, and Spring Boot / Solon starters.
+  </Card>
+</CardGrid>
+
+## Architecture Overview
+
+```mermaid
+flowchart TB
+    subgraph App["Application Layer"]
+        Direct["Pure Java API (Ja.agent())"]
+        SB["Spring Boot 3.5 Starter"]
+        Solon["Solon 4.1 Starter"]
+    end
+    subgraph Core["ja-agent-core (zero framework deps)"]
+        Engine["6-Phase RunEngine · Dual Loop · Dual Queues"]
+        Store["AgentStore 5 Ports · Tree Session + CAS · ToolIntent"]
+        Collab["SuspensionBatch · OutputContract · Sub-run"]
+    end
+    subgraph AI["ja-ai (OkHttp 4.12 + Jackson 2.19)"]
+        Proto["OpenAI Completions · Responses · Anthropic · Gemini · Mock"]
+    end
+    subgraph Ext["extensions/"]
+        JDBC["store-jdbc"]
+        MCP["mcp"]
+        Skills["skills / skills-jdbc"]
+        WS["workspace / sandbox-docker"]
+        Obs["observability (37 metrics)"]
+    end
+    Direct & SB & Solon --> Core --> AI
+    Core <--> JDBC & MCP & Skills & WS & Obs
+```
+
+<CardGrid>
+  <LinkCard title="Architecture & Philosophy" description="Module boundaries, package alignment, and 8 invariants." href="/ja-docs/en/guide/what-is-ja/" />
+  <LinkCard title="Quickstart" description="Mock, real LLM providers, @JaTool, and streaming in 5 minutes." href="/ja-docs/en/guide/quickstart/" />
+  <LinkCard title="Spring Boot & Solon" description="Split POST /runs + reconnectable SSE and JDBC auto-config." href="/ja-docs/en/guide/spring-boot/" />
+  <LinkCard title="End-to-End Cookbook" description="Refund HITL workflow, multi-tenant SaaS, and TypeScript SSE client." href="/ja-docs/en/guide/cookbook/" />
+  <LinkCard title="Durability & Recovery" description="ToolIntent ledgers, CancelResult, cursors, and OUTCOME_UNKNOWN." href="/ja-docs/en/core/durability-and-recovery/" />
+  <LinkCard title="Error Codes Reference" description="All 28 JaErrorCode entries (A0100..C0409) and recovery actions." href="/ja-docs/en/reference/error-codes/" />
+</CardGrid>

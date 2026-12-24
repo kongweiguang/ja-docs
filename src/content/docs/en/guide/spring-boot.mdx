@@ -1,0 +1,87 @@
+---
+title: Spring Boot Integration
+description: Auto-configure Ja 1.0 in Spring Boot 3.5 with JDBC store, ModelRouteResolver, split POST /runs + reconnectable SSE, and JaAgentHealthIndicator.
+---
+
+{/* @author kongweiguang */}
+
+Add `io.github.kongweiguang:ja-agent-spring-boot-starter:1.0.0` (+ `spring-boot-starter-web` for SSE, and optional `ja-agent-store-jdbc` for JDBC persistence).
+
+## Production `application.yml`
+
+```yaml
+ja:
+  agent:
+    model:
+      provider: deepseek
+      name: deepseek-chat
+      api: openai-completions
+      endpoint: https://api.deepseek.com/v1/chat/completions
+      credential-id: DEEPSEEK_API_KEY # default is null (ModelRouteResolver handles official origins)
+      temperature: 0.2
+    store:
+      type: jdbc # MEMORY (default) | JSONL | JDBC (requires ja-agent-store-jdbc + DataSource)
+      auto-install-schema: false # verify schema at startup; install DDL explicitly in prod
+    # auto-recovery is tri-state: omitted/null defaults to true for JDBC, false otherwise
+    sse:
+      max-timeout: 10m
+    http:
+      connect-timeout: 10s
+      read-timeout: 120s
+      write-timeout: 30s
+      max-requests: 128
+      max-requests-per-host: 64
+      max-idle-connections: 16
+      keep-alive-duration: 5m
+    pending-queue:
+      max-items: 64
+      max-bytes: 2097152
+    budget:
+      cost-policy: track-if-available # promoted to REQUIRE_PRICING when max-cost is set
+```
+
+## Split `POST /runs` & Reconnectable `GET /runs/{runId}/events`
+
+```java
+@RestController
+public class RunController {
+    private final AgentRuntime runtime;
+    private final AgentSseBridge sseBridge;
+
+    public RunController(AgentRuntime runtime, AgentSseBridge sseBridge) {
+        this.runtime = runtime;
+        this.sseBridge = sseBridge;
+    }
+
+    public record CreateRunRequest(String sessionId, String prompt, String operationKey) {}
+    public record CreateRunResponse(String sessionId, String runId, String state) {}
+
+    // On C0409 (RUN_ADMISSION_OUTCOME_UNKNOWN), never switch operationKey — query the original key.
+    @PostMapping("/runs")
+    public ResponseEntity<CreateRunResponse> createRun(@RequestBody CreateRunRequest request) {
+        SessionKey sessionKey = new SessionKey("tenant-acme", "user-42", request.sessionId());
+        AgentRun<String> run = runtime.openSession(sessionKey).start(RunRequest.<String>builder()
+                .text(request.prompt())
+                .operationKey(request.operationKey())
+                .build());
+        return ResponseEntity.accepted()
+                .body(new CreateRunResponse(run.sessionId(), run.runId(), run.state().name()));
+    }
+
+    // Dual-cursor Last-Event-ID: journalCursor:streamEpoch:liveSequence; wire frames carry deliveryMode: REPLAY | LIVE.
+    @GetMapping(path = "/runs/{runId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter streamRun(
+            @PathVariable String runId,
+            @RequestParam String sessionId,
+            @RequestHeader(name = "Last-Event-ID", required = false) String lastEventId) {
+        RunKey runKey = new RunKey(new SessionKey("tenant-acme", "user-42", sessionId), runId);
+        return sseBridge.bridge(runKey, lastEventId, Duration.ofMinutes(5));
+    }
+}
+```
+
+## Auto-Configured Extras
+
+- **`ModelRouteResolver`**: resolves official endpoints and credentials only; summary models never silently inherit primary credentials across differing origins or protocols.
+- **`OtelExecutionTraceBridge`** & **`operationalMetrics`**: wired automatically when `ja-agent-observability` and `MeterRegistry` are present.
+- **`JaAgentHealthIndicator`**: reports `RuntimeState` (`RUNNING` / `DRAINING` / `CLOSING` / `CLOSED`) for Kubernetes readiness probes.

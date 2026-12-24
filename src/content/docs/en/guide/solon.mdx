@@ -1,0 +1,54 @@
+---
+title: Solon Integration
+description: Integrate Ja 1.0 with Solon 4.1 via native SPI plugin auto-configuration, explicit Props binding, and optional solon-web-sse.
+---
+
+{/* @author kongweiguang */}
+
+Add `io.github.kongweiguang:ja-agent-solon-starter:1.0.0` (plus optional `org.noear:solon-web-sse:4.1.1` for SSE endpoints). `JaAgentSolonPlugin` binds `ja.agent.*` from `Props` (including `store.type=jdbc`, `store.auto-install-schema`, `model.temperature`, `http.*`, `pending-queue.*`, `budget.cost-policy`, `sse.max-timeout`, and tri-state `auto-recovery`).
+
+## Split Create & Reconnectable SSE Controller
+
+```java
+@Controller
+public class RunController {
+    @Inject
+    private AgentRuntime runtime;
+
+    @Inject
+    private AgentSseBridge sseBridge;
+
+    public record CreateRunRequest(String sessionId, String prompt, String operationKey) {}
+    public record CreateRunResponse(String sessionId, String runId, String state) {}
+
+    @Post
+    @Mapping("/runs")
+    public CreateRunResponse createRun(@Body CreateRunRequest request) {
+        SessionKey sessionKey = new SessionKey("tenant-acme", "user-42", request.sessionId());
+        AgentRun<String> run = runtime.openSession(sessionKey).start(RunRequest.<String>builder()
+                .text(request.prompt())
+                .operationKey(request.operationKey())
+                .build());
+        return new CreateRunResponse(run.sessionId(), run.runId(), run.state().name());
+    }
+
+    @Get
+    @Mapping("/runs/{runId}/events")
+    public SseEmitter streamRun(
+            @Path("runId") String runId,
+            @Param("sessionId") String sessionId,
+            @Header("Last-Event-ID") String lastEventId) {
+        RunKey runKey = new RunKey(new SessionKey("tenant-acme", "user-42", sessionId), runId);
+        return sseBridge.bridge(runKey, lastEventId, Duration.ofMinutes(5));
+    }
+}
+```
+
+## Differences vs Spring Boot Starter
+
+| Setting | Spring Boot Starter | Solon Starter |
+| --- | --- | --- |
+| `compaction.output-reserve-tokens` | `8192` | `4096` |
+| `observability.allowed-providers` | `openai, anthropic, mock` | `openai, anthropic, google, mock` |
+| `prompt-cache.cache-*` unset | `false` | `null` (inherits `mode` preset) |
+| `SseEmitter` class | Spring Web MVC `SseEmitter` | `org.noear.solon.web.sse.SseEmitter` |

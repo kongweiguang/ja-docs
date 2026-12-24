@@ -1,0 +1,95 @@
+---
+title: AI 编程 Skill 与 llms.txt
+description: 通过 npx skills add kongweiguang/Ja 一键安装 Ja 1.0 官方渐进式 Skill，并使用 llms.txt / llms-full.txt 让任何 AI 编程助手精准生成 Ja 代码。
+---
+
+{/* @author kongweiguang */}
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+如果你正在使用 **Claude Code**、**Cursor**、**Codex**、**Antigravity**、**Windsurf** 或 **Cline** 等 AI 编程助手开发基于 Ja 1.0 的 Java 后端应用，强烈建议安装官方 **`ja-agent` Skill** 或直接将本站的 **`llms.txt`** 喂给你的 Agent。
+
+## 1. 一键安装官方 Skill（推荐）
+
+Ja 1.0 提供符合 [Agent Skills](https://agentskills.io/) 规范的**多文件渐进披露**目录（`skills/ja-agent/`）：启动时只占极少上下文，按需加载 `references/` 中的专题配方，不会撑爆 AI 上下文窗口！
+
+<Tabs>
+  <TabItem label="npx skills add (推荐)">
+```bash
+# 安装到当前项目（自动识别 Claude Code / Cursor / Codex / Antigravity 等）
+npx skills add kongweiguang/Ja
+
+# 仅安装 ja-agent 技能到指定 Agent
+npx skills add kongweiguang/Ja --skill ja-agent --agent claude-code
+```
+  </TabItem>
+  <TabItem label="单文件 curl (macOS / Linux)">
+```bash
+# 通用 .agents/skills（Codex / Antigravity / Cursor）
+mkdir -p .agents/skills/ja-agent
+curl -fsSL https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md \
+  -o .agents/skills/ja-agent/SKILL.md
+
+# 或 Claude Code
+mkdir -p .claude/skills/ja-agent
+curl -fsSL https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md \
+  -o .claude/skills/ja-agent/SKILL.md
+```
+  </TabItem>
+  <TabItem label="单文件 PowerShell (Windows)">
+```powershell
+New-Item -ItemType Directory -Force -Path .agents\skills\ja-agent | Out-Null
+Invoke-WebRequest `
+  -Uri https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md `
+  -OutFile .agents\skills\ja-agent\SKILL.md
+```
+  </TabItem>
+</Tabs>
+
+### 渐进式 Skill 目录结构
+
+```text
+skills/ja-agent/
+├── SKILL.md                         # 主入口：红线规则、防幻觉清单、12 模块坐标、最小模板与路由索引
+└── references/
+    ├── core-recipes.md              # 流式事件、@JaTool/ToolOrigin、Tree Session、结构化输出、多模态、子任务
+    ├── hitl-and-durability.md       # SuspensionBatch、OUTCOME_UNKNOWN、CancelResult、C0409、drain()
+    ├── starters-and-sse.md          # Spring Boot 3.5 / Solon 4.1 YAML、拆分 POST /runs + SSE 重连
+    ├── extensions-and-testing.md    # JDBC 10 表、MCP、Skills/JDBC Skills、Workspace、Docker、观测与 Testkit
+    └── error-codes.md               # 全部 28 个 JaErrorCode (A0100..C0409) 速查与恢复策略
+```
+
+## 2. AI-Native 文档：`llms.txt` 与快捷按钮
+
+本站构建时通过 `starlight-llms-txt` 自动生成标准 LLM 上下文文件，与人类阅读的文档**同源同步**：
+
+| 文件 | 适用场景 | 地址 |
+| --- | --- | --- |
+| **`llms.txt`** | 轻量索引入口（推荐直接贴进 Cursor Docs / Claude / ChatGPT 上下文） | [`https://kongweiguang.github.io/ja-docs/llms.txt`](/llms.txt) |
+| **`llms-small.txt`** | 精简版全文（去掉冗余提示与细节，最省 Token） | [`https://kongweiguang.github.io/ja-docs/llms-small.txt`](/llms-small.txt) |
+| **`llms-full.txt`** | 完整版全站文档（适合超大上下文窗口一次性投喂） | [`https://kongweiguang.github.io/ja-docs/llms-full.txt`](/llms-full.txt) |
+
+:::tip[每页内置 AI 操作按钮]
+在本站任意文档标题右侧，都可以一键点击 **Copy Markdown**（复制纯净 Markdown）或 **Open in ChatGPT / Claude**，直接基于当前页面向 AI 提问或生成代码。
+:::
+
+## 3. 高频 API 防幻觉速查（Ja 1.0.0）
+
+| 常见错误 / 旧版 `0.3.x` 写法 | Ja 1.0.0 正确写法 |
+| --- | --- |
+| `Ja.agent().sessionStore(store)` | **`Ja.agent().store(store)`** |
+| `session.prompt(text, operationKey)` | **`session.start(RunRequest.builder().text(text).operationKey(opKey).build())`** |
+| `StructuredAgentRun<T>` / `.structuredResult()` | 统一 **`AgentRun<T>`** / **`.result()`** → `CompletionStage<AgentResult<T>>` |
+| `session.pendingApprovals()` / `session.resume(...)` | **`session.openSuspension(runId)`** / **`session.submitSuspension(runId, batchId, submission)`** |
+| 单个 `POST /chat` 启动运行并返回 SSE | 拆分 **`POST /runs`**（幂等返回 `runId`）与 **`GET /runs/{runId}/events`**（`Last-Event-ID`, `deliveryMode: REPLAY \| LIVE`） |
+| `C0409` 后换新 `operationKey` 重试 | **严禁换 key！** 按原 `operationKey` 查询对账 |
+| 认为 `requestCancel(...)` 返回即终态 `CANCELLED` | 检查 **`CancelResult`**（区分 `CANCEL_REQUESTED` 与终态 `CANCELLED`） |
+| 重写 2 参 `ModelProvider.stream(req, cancel)` | 重写 3 参 **`stream(req, cancel, ModelEventSink)`** 避免事件被有界队列丢弃 |
+| 给 `JdbcSkillSchema.ddlScript(...)` 传 `JdbcDialect` | `JdbcAgentSchema.ddlScript(JdbcDialect)` vs **`JdbcSkillSchema.ddlScript(Dialect)`** |
+| 按工具名前缀猜工具来源 | 使用密封类型 **`ToolOrigin`**（`Local` / `Extension` / `Mcp`），调用 `AgentTool.origin()` |
+| 设了 `maxCost` 但没配定价 | **`RunBudget.effectiveCostPolicy()`** 会自动升级为 **`CostPolicy.REQUIRE_PRICING`** 并快速失败 |
+| `new FileSystemSkillSource(Path.of("skills"))` | **`new FileSystemSkillSource("fs", Path.of("skills"))`**（首参 `sourceId` 必填） |
+| `new WorkspaceExtension(provider, policy)` | **`new WorkspaceExtension(provider)`**（单一策略源 `provider.policy()`） |
+| `new PromptSection(name, content, order)` | **`new PromptSection(name, order, content)`**（`order` 在 `content` 之前） |
+| `run.events().onEvent(e -> ...)` 当 `AgentEvent` | 回调参数为 **`SequencedEvent<AgentEvent>`**，需用 **`sequenced.event()`** 解包 |
+| 只配 `.middleware(obs)` 期望看到实时 Gauge | 需同时配 **`.middleware(obs)`** 与 **`.operationalMetrics(obs.metrics())`** |

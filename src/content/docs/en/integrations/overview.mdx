@@ -1,0 +1,18 @@
+---
+title: Extensions Overview & SPI
+description: Overview of the 7 optional Ja 1.0 extension modules and how to build custom AgentExtension implementations.
+---
+
+{/* @author kongweiguang */}
+
+| Module | Root Package | Purpose |
+| --- | --- | --- |
+| `ja-agent-store-jdbc` | `ja.agent.store.jdbc` | `ja_schema_version` + 10 tables, `ddlScript(JdbcDialect)` (PG16 / MySQL 8.4 / H2) |
+| `ja-agent-mcp` | `ja.agent.mcp` | Streamable HTTP / stdio MCP, `McpEndpointPolicy`, `DispatchState`, `onSnapshotChanged` |
+| `ja-agent-skills` | `ja.agent.skills` | Lazy `SKILL.md` catalog, `SkillScope`, `scoped(...)`, `onSnapshotChanged` |
+| `ja-agent-skills-jdbc` | `ja.agent.skills.jdbc` | `ja_schema_version` + `ja_skill`, `ddlScript(Dialect)`, `JdbcSkillWriter` |
+| `ja-agent-workspace` | `ja.agent.workspace` | Pure-JDK `Workspace` SPI, `maxScannedEntries = 10_000`, `WorkspaceExtension(provider)` |
+| `ja-agent-sandbox-docker` | `ja.agent.sandbox.docker` | Docker CLI sandbox, `DockerSecurityPolicy`, `OUTCOME_UNKNOWN` mapping |
+| `ja-agent-observability` | `ja.agent.observability` | **37** low-cardinality Micrometer metrics, 7 Observations, `OtelExecutionTraceBridge` |
+
+Custom extensions implement `AgentExtension` returning immutable `ExtensionSnapshot` values with explicit `ResourceOwnership` (`OWNED` or `BORROWED`).

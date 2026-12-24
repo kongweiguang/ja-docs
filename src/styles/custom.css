@@ -1,0 +1,102 @@
+/* @author kongweiguang */
+/* Refinements layered on top of starlight-theme-black (OKLCH neutral shadcn/ui aesthetic). */
+
+@layer black {
+  :root:root {
+    --sl-font: var(--font-geist), "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+    --sl-font-mono: var(--font-geist-mono), "JetBrains Mono", "Cascadia Code", Consolas, "Noto Sans Mono CJK SC", monospace;
+    --sl-content-width: 58rem;
+  }
+}
+
+/* Smooth scrolling and subtle CJK typography polish */
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  font-feature-settings: "cv11" on, "ss01" on;
+  text-rendering: optimizeLegibility;
+}
+
+/* Keep site header clean and translucent on scroll */
+header.header {
+  backdrop-filter: blur(12px);
+  background: color-mix(in oklab, var(--background) 88%, transparent);
+}
+
+/* Prevent language selector label ("简体中文") from wrapping onto two lines */
+header.header starlight-lang-select,
+header.header starlight-lang-select select,
+header.header .right-group {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Better readability for wide API / error-code tables (scroll horizontally instead of breaking tokens mid-word) */
+.sl-markdown-content table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+
+.sl-markdown-content th {
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--muted);
+}
+
+.sl-markdown-content td,
+.sl-markdown-content th {
+  border-color: var(--border);
+  padding: 0.55rem 0.75rem;
+  vertical-align: top;
+}
+
+.sl-markdown-content td code {
+  font-size: 0.82em;
+  white-space: nowrap;
+}
+
+/* Subtle polish for Mermaid diagrams inside dark/light modes */
+.sl-markdown-content pre.mermaid[data-processed] {
+  display: flex;
+  justify-content: center;
+  margin: 1.5rem 0;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 0.25rem);
+  background: color-mix(in oklab, var(--muted) 45%, var(--background));
+  overflow-x: auto;
+}
+
+.sl-markdown-content pre.mermaid svg {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Slightly wider hero on splash landing pages */
+[data-template='splash'] .hero {
+  padding-block: 2rem 1.5rem;
+}
+
+[data-template='splash'] .hero-image img {
+  border-radius: 1.25rem;
+  filter: drop-shadow(0 20px 44px color-mix(in oklab, var(--foreground) 14%, transparent));
+}
+
+/* Compact announcement pill on hero */
+.announcement {
+  border: 1px solid var(--border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

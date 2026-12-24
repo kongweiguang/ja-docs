@@ -1,0 +1,145 @@
+---
+title: Ja 1.0
+description: 极简纯 Java 21 后端 AI Agent 运行时框架，汲取 Pi 双层循环与树形会话精髓，提供持久化工具账本、统一 HITL 挂起、多租户 JDBC、Skills 与沙箱工作区。
+template: splash
+hero:
+  title: Ja 1.0
+  tagline: 极简纯 Java 21 后端 AI Agent 运行时框架——无厂商 SDK 绑定、持久化工具账本、统一 HITL 挂起与多租户扩展生态。
+  layout: media-left
+  announcement:
+    text: v1.0.0 正式发布 · 支持 npx skills add & llms.txt
+    link: /ja-docs/guide/ai-skill/
+  image:
+    file: ../../assets/ja-icon.png
+    alt: Ja framework icon
+  actions:
+    - text: 快速开始
+      link: /ja-docs/guide/quickstart/
+      variant: primary
+    - text: 端到端 Cookbook
+      link: /ja-docs/guide/cookbook/
+      variant: secondary
+    - text: GitHub
+      link: https://github.com/kongweiguang/Ja
+      variant: minimal
+---
+
+{/* @author kongweiguang */}
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## 一行命令让 AI 编程助手精通 Ja 1.0
+
+官方提供符合 Agent Skills 规范的渐进式 Skill（`skills/ja-agent/`）以及自动生成的 `llms.txt` / `llms-full.txt`：
+
+```bash
+# 推荐：一键安装到 Claude Code / Cursor / Codex / Antigravity / Windsurf / Cline
+npx skills add kongweiguang/Ja
+```
+
+:::tip[AI-Native 文档]
+本站每篇文档右上角均内置 **Copy Markdown / Open in ChatGPT / Open in Claude** 快捷操作；需要全站索引可直接访问 [`llms.txt`](/llms.txt) 或 [`llms-full.txt`](/llms-full.txt)。
+:::
+
+## 核心特性
+
+<CardGrid stagger>
+  <Card title="纯 Java 21，零厂商 SDK 绑定" icon="rocket">
+    基于 JDK 21 虚拟线程、Record 与 Sealed Interface；核心库零 Spring、Solon、JDBC、Micrometer 依赖，内置 OpenAI / Anthropic / Gemini 原生流式协议适配。
+  </Card>
+  <Card title="6 阶段 RunEngine 与树形会话" icon="list-format">
+    Pi 双层循环驱动工具批与 Steering / Follow-up 双队列；只追加树形会话支持零拷贝分支、CAS 乐观锁与三层渐进式上下文压缩。
+  </Card>
+  <Card title="持久化工具账本与崩溃恢复" icon="approve-check-circle">
+    所有工具批执行前原子落盘 ToolIntent 与 Checkpoint；租约围栏防脑裂阻断重复副作用，支持自动恢复、耐久取消与 OUTCOME_UNKNOWN 人工核对。
+  </Card>
+  <Card title="统一 HITL 审批与交互提问" icon="comment-alt">
+    一套 SuspensionBatch 统一承载工具审批、内置 ask_user 结构化表单与子任务等待；挂起零副作用释放租约，支持跨请求与跨节点恢复。
+  </Card>
+  <Card title="强类型结构化输出与多模态" icon="puzzle">
+    基于 Draft 2020-12 JSON Schema 校验并解码为 Java Record，支持 AUTO / NATIVE_JSON_SCHEMA / TOOL_FALLBACK 自纠错与图片/PDF 附件预算。
+  </Card>
+  <Card title="7 大可选扩展与双框架 Starter" icon="setting">
+    按需组合多租户 JDBC（ja_schema_version + 10 表）、MCP、文件系统/JDBC Skills、纯 JDK Workspace、Docker 沙箱、37 项 Micrometer 指标及 Spring Boot / Solon Starter。
+  </Card>
+</CardGrid>
+
+## Ja 1.0 全景架构
+
+```mermaid
+flowchart TB
+    subgraph App["应用接入层"]
+        Direct["纯 Java API (Ja.agent() / AgentRuntime)"]
+        SB["Spring Boot 3.5 Starter (@JaTool · AgentSseBridge · Actuator)"]
+        Solon["Solon 4.1 Starter (SPI Plugin · @JaTool · solon-web-sse)"]
+    end
+
+    subgraph Core["ja-agent-core (零外部框架依赖)"]
+        Engine["6 阶段 RunEngine · Pi 双层循环 · Steering / Follow-up"]
+        Store["AgentStore 5 端口 · Tree Session + CAS · ToolIntent 账本"]
+        Collab["统一 SuspensionBatch · OutputContract · Sub-run"]
+        Gov["3 层渐进压缩 · RunProfile · Budget / CostPolicy · LoopGuard"]
+    end
+
+    subgraph AI["ja-ai (OkHttp 4.12 + Jackson 2.19)"]
+        Proto["OpenAI Completions · Responses · Anthropic · Gemini · Mock"]
+        Stream["ModelEventSink · 有界背压 EventStream · 多模态 AttachmentLimits"]
+    end
+
+    subgraph Ext["extensions/ (按需引入)"]
+        JDBC["ja-agent-store-jdbc"]
+        MCP["ja-agent-mcp"]
+        Skills["ja-agent-skills / skills-jdbc"]
+        WS["ja-agent-workspace / sandbox-docker"]
+        Obs["ja-agent-observability (37 指标)"]
+    end
+
+    Direct --> Core
+    SB --> Core
+    Solon --> Core
+    Core --> AI
+    Core <--> JDBC
+    Core <--> MCP
+    Core <--> Skills
+    Core <--> WS
+    Core <--> Obs
+```
+
+## 从你的目标开始
+
+<CardGrid>
+  <LinkCard
+    title="理解 Ja 1.0 架构与 8 条不变量"
+    description="模块边界、能力优先包结构与核心心智模型。"
+    href="/ja-docs/guide/what-is-ja/"
+  />
+  <LinkCard
+    title="5 分钟快速开始"
+    description="从零凭据 Mock 到真实大模型、@JaTool 与流式事件订阅。"
+    href="/ja-docs/guide/quickstart/"
+  />
+  <LinkCard
+    title="Spring Boot / Solon 生产接入"
+    description="拆分 POST /runs 与可重连 SSE、JDBC 配置与 ModelRouteResolver。"
+    href="/ja-docs/guide/spring-boot/"
+  />
+  <LinkCard
+    title="端到端实战 Cookbook"
+    description="退款审批流、多租户 SaaS 助手、前端 SSE 断线重连与快照恢复。"
+    href="/ja-docs/guide/cookbook/"
+  />
+  <LinkCard
+    title="持久化状态机与崩溃恢复"
+    description="ToolIntent 账本、ExecutionFence、耐久取消与 OUTCOME_UNKNOWN 核对。"
+    href="/ja-docs/core/durability-and-recovery/"
+  />
+  <LinkCard
+    title="错误码与排障手册"
+    description="全部 28 个 JaErrorCode（A0100..C0409）HTTP 映射与恢复建议。"
+    href="/ja-docs/reference/error-codes/"
+  />
+</CardGrid>
+
+:::note[版本说明]
+本站点完整对应 **Ja 1.0.0**（14 个 Reactor 工程 / 12 个库模块）。如果你正在从 `0.3.x` 迁移，请参阅 [变更日志与 v1.0.0 升级指南](/reference/changelog)。
+:::

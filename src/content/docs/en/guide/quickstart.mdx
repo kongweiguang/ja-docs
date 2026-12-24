@@ -1,0 +1,135 @@
+---
+title: Quickstart
+description: Build and run your first Ja 1.0 Java 21 agent with Mock, real providers, @JaTool, streaming events, and idempotent JSONL persistence.
+---
+
+{/* @author kongweiguang */}
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+## Prerequisites
+
+- **JDK 21+** (no `--enable-preview` flags required)
+- **Enable `-parameters`** so Ja derives `@JaTool` JSON Schema property names from compiled parameter names:
+
+<Tabs>
+  <TabItem label="Maven">
+```xml
+<plugin>
+  <groupId>org.apache.maven.plugins</groupId>
+  <artifactId>maven-compiler-plugin</artifactId>
+  <version>3.13.0</version>
+  <configuration>
+    <release>21</release>
+    <parameters>true</parameters>
+  </configuration>
+</plugin>
+```
+  </TabItem>
+  <TabItem label="Gradle (Kotlin DSL)">
+```kotlin
+tasks.withType<JavaCompile>().configureEach {
+    options.release.set(21)
+    options.compilerArgs.add("-parameters")
+}
+```
+  </TabItem>
+</Tabs>
+
+## 1. Install (`ja-bom` + `ja-agent-core`)
+
+<Tabs>
+  <TabItem label="Maven">
+```xml
+<dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>io.github.kongweiguang</groupId>
+      <artifactId>ja-bom</artifactId>
+      <version>1.0.0</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
+<dependencies>
+  <dependency>
+    <groupId>io.github.kongweiguang</groupId>
+    <artifactId>ja-agent-core</artifactId>
+  </dependency>
+</dependencies>
+```
+  </TabItem>
+  <TabItem label="Gradle (Kotlin DSL)">
+```kotlin
+dependencies {
+    implementation(platform("io.github.kongweiguang:ja-bom:1.0.0"))
+    implementation("io.github.kongweiguang:ja-agent-core")
+}
+```
+  </TabItem>
+</Tabs>
+
+## 2. Five-Line Mock Run
+
+```java
+try (AgentRuntime runtime = Ja.agent().model(ModelRef.mock("quickstart")).build()) {
+    AgentRun<String> run = runtime.openSession().prompt("Hello from Ja");
+    AgentResult<String> result = run.result().toCompletableFuture().join();
+    if (result.isSuccess() && result.finalMessage() != null) {
+        System.out.println(result.finalMessage().text());
+    }
+}
+```
+
+## 3. Real Providers, `@JaTool`, Persistence & Streaming
+
+```java
+import io.github.kongweiguang.ja.agent.AgentRuntime;
+import io.github.kongweiguang.ja.agent.Ja;
+import io.github.kongweiguang.ja.agent.event.AgentEvent;
+import io.github.kongweiguang.ja.agent.run.AgentRun;
+import io.github.kongweiguang.ja.agent.run.RunRequest;
+import io.github.kongweiguang.ja.agent.session.SessionKey;
+import io.github.kongweiguang.ja.agent.store.local.JsonlAgentStore;
+import io.github.kongweiguang.ja.agent.tool.JaParam;
+import io.github.kongweiguang.ja.agent.tool.JaTool;
+import io.github.kongweiguang.ja.agent.tool.ToolCallContext;
+import io.github.kongweiguang.ja.ai.model.ModelRef;
+import io.github.kongweiguang.ja.ai.stream.AssistantMessageEvent;
+import java.nio.file.Path;
+
+public class OrderTools {
+    @JaTool(name = "query_order", description = "Look up order status", readOnly = true)
+    public String queryOrder(@JaParam(description = "Order ID") String orderId, ToolCallContext ctx) {
+        return "tenant=" + ctx.sessionKey().tenantId() + ", order=" + orderId + ", status=PAID";
+    }
+}
+
+ModelRef model = ModelRef.openAiCompatible(
+        "deepseek", "deepseek-chat", "https://api.deepseek.com/v1", "DEEPSEEK_API_KEY");
+
+try (AgentRuntime runtime = Ja.agent()
+        .model(model)
+        .toolsFromObject(new OrderTools())
+        .store(new JsonlAgentStore(Path.of(".ja-sessions")))
+        .build()) {
+    var session = runtime.openSession(new SessionKey("tenant-acme", "user-42", "session-001"));
+    AgentRun<String> run = session.start(RunRequest.<String>builder()
+            .text("Check order ORD-1024")
+            .operationKey("req-2026-001")
+            .build());
+    try (AutoCloseable sub = run.events().onEvent(sequenced -> {
+        if (sequenced.event() instanceof AgentEvent.MessageDelta d
+                && d.delta() instanceof AssistantMessageEvent.TextDelta t) {
+            System.out.print(t.delta());
+        }
+    })) {
+        run.result().toCompletableFuture().join();
+    }
+}
+```
+
+:::caution[Common Pitfall]
+`run.events().onEvent(...)` receives **`SequencedEvent<AgentEvent>`** — always unwrap with `sequenced.event()`.
+:::

@@ -1,0 +1,290 @@
+---
+title: 端到端实战 Cookbook
+description: 3 套可直接复制到生产项目的完整配方：退款审批 + 结构化结案、多租户 SaaS 助手、前端 SSE 断线重连与快照恢复。
+---
+
+{/* @author kongweiguang */}
+
+本页提供 3 套经过 Ja 1.0 API 核验的完整端到端实战配方，覆盖后端微服务中最常见的真实业务组合。
+
+## 配方 1：订单退款审批流 + 守卫 + 强类型结案报告
+
+**业务场景**：客服 Agent 先查订单，金额 `> 500` 元时触发人工审批挂起，超过 `10,000` 元直接拒绝；审批通过并执行退款后，直接返回强类型 Java Record `RefundResolution` 供下游工单系统入库。
+
+```java
+import io.github.kongweiguang.ja.agent.AgentRuntime;
+import io.github.kongweiguang.ja.agent.AgentSession;
+import io.github.kongweiguang.ja.agent.Ja;
+import io.github.kongweiguang.ja.agent.middleware.GuardrailDecision;
+import io.github.kongweiguang.ja.agent.middleware.ToolGuardrail;
+import io.github.kongweiguang.ja.agent.output.OutputContract;
+import io.github.kongweiguang.ja.agent.output.OutputContracts;
+import io.github.kongweiguang.ja.agent.run.AgentResult;
+import io.github.kongweiguang.ja.agent.run.AgentRun;
+import io.github.kongweiguang.ja.agent.run.RunRequest;
+import io.github.kongweiguang.ja.agent.session.SessionKey;
+import io.github.kongweiguang.ja.agent.suspension.ApprovalAnswer;
+import io.github.kongweiguang.ja.agent.suspension.ApprovalRequest;
+import io.github.kongweiguang.ja.agent.suspension.ItemState;
+import io.github.kongweiguang.ja.agent.suspension.SuspensionBatch;
+import io.github.kongweiguang.ja.agent.suspension.SuspensionItem;
+import io.github.kongweiguang.ja.agent.suspension.SuspensionState;
+import io.github.kongweiguang.ja.agent.suspension.SuspensionSubmission;
+import io.github.kongweiguang.ja.agent.tool.JaParam;
+import io.github.kongweiguang.ja.agent.tool.JaTool;
+import io.github.kongweiguang.ja.agent.tool.ReplayPolicy;
+import io.github.kongweiguang.ja.agent.tool.ToolCallContext;
+import io.github.kongweiguang.ja.ai.json.JsonObject;
+import io.github.kongweiguang.ja.ai.model.ModelRef;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+public class RefundApprovalCookbook {
+
+    public record RefundResolution(
+            @JaParam(description = "订单编号") String orderId,
+            @JaParam(description = "最终状态: REFUNDED | DENIED | PENDING") String status,
+            @JaParam(description = "结案说明") String summary) {}
+
+    public static class RefundTools {
+        @JaTool(name = "query_order", description = "查询订单状态", readOnly = true, replayPolicy = ReplayPolicy.SAFE)
+        public String queryOrder(@JaParam(description = "订单号") String orderId, ToolCallContext ctx) {
+            return "tenant=" + ctx.sessionKey().tenantId() + ", order=" + orderId + ", status=PAID, amount=680.00";
+        }
+
+        @JaTool(name = "refund_order", description = "发起订单退款", requiresApproval = true, replayPolicy = ReplayPolicy.NEVER)
+        public String refundOrder(
+                @JaParam(description = "订单号") String orderId,
+                @JaParam(description = "退款金额（元）") BigDecimal amount) {
+            return "REFUNDED " + orderId + " amount=" + amount;
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        // 1. 业务风控守卫：超限拒绝，大额审批并脱敏摘要
+        ToolGuardrail riskGuardrail = (ctx, tool, arguments) -> {
+            if (!"refund_order".equals(tool.definition().name())) {
+                return new GuardrailDecision.Allow();
+            }
+            BigDecimal amount = arguments.getNumber("amount")
+                    .map(n -> new BigDecimal(n.toString()))
+                    .orElse(BigDecimal.ZERO);
+            if (amount.compareTo(new BigDecimal("10000")) > 0) {
+                return new GuardrailDecision.Deny("单笔自动退款上限为 10,000 元，请走线下审批");
+            }
+            if (amount.compareTo(new BigDecimal("500")) > 0) {
+                JsonObject summary = JsonObject.builder()
+                        .put("tenantId", ctx.sessionKey().tenantId())
+                        .put("orderId", arguments.getString("orderId").orElse(""))
+                        .put("amount", amount)
+                        .build();
+                return new GuardrailDecision.AskApproval("大额退款需财务复核", summary);
+            }
+            return new GuardrailDecision.Allow();
+        };
+
+        // 2. 注册输出契约到 Runtime（跨进程重启恢复也能正确解析契约）
+        OutputContract<RefundResolution> contract =
+                OutputContracts.forRecord("refund_resolution_v1", RefundResolution.class);
+
+        try (AgentRuntime runtime = Ja.agent()
+                .model(ModelRef.openAi("gpt-4.1-mini"))
+                .toolsFromObject(new RefundTools())
+                .guardrail(riskGuardrail)
+                .outputContract(contract)
+                .build()) {
+
+            AgentSession session = runtime.openSession(new SessionKey("tenant-acme", "user-42", "ticket-9001"));
+            AgentRun<RefundResolution> run = session.start(RunRequest.<RefundResolution>builder()
+                    .text("请为订单 ORD-1024 申请退款 680 元，并按结构化结案格式返回。")
+                    .operationKey("refund-ticket-9001")
+                    .output(contract)
+                    .build());
+
+            // 3. 有界、终态感知的审批轮询（生产环境通常由独立审批 HTTP 接口触发 submitSuspension）
+            CompletableFuture<AgentResult<RefundResolution>> future = run.result().toCompletableFuture();
+            Instant deadline = Instant.now().plus(Duration.ofMinutes(2));
+            while (!future.isDone() && !run.state().isTerminal()) {
+                if (!Instant.now().isBefore(deadline)) {
+                    run.abort("Approval wait timeout");
+                    throw new TimeoutException("Timed out waiting for approval: " + run.runId());
+                }
+                Optional<SuspensionBatch> open = session.openSuspension(run.runId());
+                if (open.isPresent() && open.get().state() == SuspensionState.OPEN) {
+                    SuspensionBatch batch = open.get();
+                    long rev = batch.revision();
+                    for (SuspensionItem item : batch.items()) {
+                        if (item.state() == ItemState.PENDING && item.request() instanceof ApprovalRequest req) {
+                            var res = session.submitSuspension(run.runId(), batch.batchId(),
+                                    new SuspensionSubmission(
+                                            item.itemId(), rev, "approve-" + item.itemId(), "finance-alice",
+                                            new ApprovalAnswer(true, "已核验凭证，同意执行 " + req.toolName())));
+                            rev = res.batch().revision();
+                        }
+                    }
+                } else {
+                    Thread.sleep(50L);
+                }
+            }
+
+            long remainMs = Math.max(1L, Duration.between(Instant.now(), deadline).toMillis());
+            AgentResult<RefundResolution> result = future.get(remainMs, TimeUnit.MILLISECONDS);
+            if (result.isSuccess()) {
+                RefundResolution resolution = result.value();
+                System.out.println(resolution.status() + " -> " + resolution.summary());
+            }
+        }
+    }
+}
+```
+
+## 配方 2：多租户 SaaS 助手（Spring Boot + JDBC + 隔离 Skills + 37 项指标）
+
+**业务场景**：每个租户拥有自己的私有数据库技能（`ja_skill`），运行时通过 `SkillsExtension.scoped(...)` 严格隔离提示词与 `read_skill` 读取权限，并同时接入 37 项 Micrometer 指标与 W3C Trace 传播。
+
+```java
+import io.github.kongweiguang.ja.agent.observability.JaObservability;
+import io.github.kongweiguang.ja.agent.observability.JaObservabilityOptions;
+import io.github.kongweiguang.ja.agent.observability.ObservabilityMiddleware;
+import io.github.kongweiguang.ja.agent.skills.SkillCatalog;
+import io.github.kongweiguang.ja.agent.skills.SkillScope;
+import io.github.kongweiguang.ja.agent.skills.SkillsExtension;
+import io.github.kongweiguang.ja.agent.skills.jdbc.JdbcSkillSource;
+import io.github.kongweiguang.ja.agent.skills.source.ClasspathSkillSource;
+import io.github.kongweiguang.ja.agent.spring.autoconfigure.AgentRuntimeCustomizer;
+import io.github.kongweiguang.ja.agent.store.AgentStore;
+import io.github.kongweiguang.ja.agent.store.jdbc.JdbcAgentSchema;
+import io.github.kongweiguang.ja.agent.store.jdbc.JdbcAgentStore;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.ObservationRegistry;
+import java.util.concurrent.ConcurrentHashMap;
+import javax.sql.DataSource;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration
+public class MultiTenantJaConfig {
+
+    @Bean
+    public AgentStore agentStore(DataSource dataSource) {
+        // 生产环境若账号无 DDL 权限，改用 JdbcAgentSchema.verify(dataSource)
+        JdbcAgentSchema.verify(dataSource);
+        return new JdbcAgentStore(dataSource);
+    }
+
+    @Bean
+    public SkillsExtension scopedSkills(DataSource dataSource) {
+        var builtin = new ClasspathSkillSource("builtin", "skills", 0, "general-policy");
+        var cache = new ConcurrentHashMap<String, SkillCatalog>();
+        return SkillsExtension.scoped(sessionKey -> cache.computeIfAbsent(
+                sessionKey.tenantId(),
+                tenantId -> new SkillCatalog(
+                        new JdbcSkillSource(dataSource, SkillScope.forTenant(tenantId), 100),
+                        builtin)));
+    }
+
+    @Bean
+    public ObservabilityMiddleware observability(
+            MeterRegistry meterRegistry,
+            ObservationRegistry observationRegistry) {
+        return JaObservability.create(
+                meterRegistry, observationRegistry, JaObservabilityOptions.defaults());
+    }
+
+    @Bean
+    public AgentRuntimeCustomizer wireOperationalMetrics(ObservabilityMiddleware observability) {
+        // 务必同时接入 middleware 与 operationalMetrics，才能采集租约/恢复/准入/SSE 等 7 项实时指标
+        return builder -> builder
+                .operationalMetrics(observability.metrics())
+                .traceBridge(JaObservability.otelTraceBridge());
+    }
+}
+```
+
+## 配方 3：前端可重连 SSE 客户端（TypeScript + `stream.gap` 快照兜底）
+
+配合 [Spring Boot 集成](/guide/spring-boot) 的 `POST /runs` + `GET /runs/{runId}/events` 接口，前端维护 `lastEventId`（`journalCursor:streamEpoch:liveSequence`），自动区分 `REPLAY` / `LIVE` 帧并在收到 `stream.gap` 时拉取快照：
+
+```typescript
+interface RunFrame {
+  deliveryMode?: 'REPLAY' | 'LIVE';
+  event?: string;
+  [key: string]: unknown;
+}
+
+export async function startAndStreamRun(
+  sessionId: string,
+  prompt: string,
+  onEvent: (frame: RunFrame, eventId: string) => void,
+  onSnapshotResync: (runId: string) => Promise<void>,
+) {
+  // 1. 生成并复用稳定的 operationKey；如网络超时/返回 C0409，切勿更换 operationKey
+  const operationKey = `op-${crypto.randomUUID()}`;
+  const createRes = await fetch('/runs', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId, prompt, operationKey }),
+  });
+  if (!createRes.ok) {
+    throw new Error(`Failed to create run: HTTP ${createRes.status}`);
+  }
+  const { runId } = (await createRes.json()) as { runId: string };
+
+  // 2. 使用 EventSource 订阅（或使用 fetch ReadableStream 支持自定义 Authorization 头）
+  let lastEventId = '';
+  const connect = () => {
+    const controller = new AbortController();
+    fetch(`/runs/${encodeURIComponent(runId)}/events?sessionId=${encodeURIComponent(sessionId)}`, {
+      headers: lastEventId ? { 'Last-Event-ID': lastEventId } : {},
+      signal: controller.signal,
+    }).then(async (res) => {
+      if (!res.ok || !res.body) return;
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let currentId = lastEventId;
+      let currentEvent = 'message';
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const blocks = buffer.split('\n\n');
+        buffer = blocks.pop() ?? '';
+
+        for (const block of blocks) {
+          let data = '';
+          for (const line of block.split('\n')) {
+            if (line.startsWith('id:')) currentId = line.slice(3).trim();
+            else if (line.startsWith('event:')) currentEvent = line.slice(6).trim();
+            else if (line.startsWith('data:')) data += line.slice(5).trim();
+          }
+          if (!data || currentEvent === 'heartbeat') {
+            currentEvent = 'message';
+            continue;
+          }
+          lastEventId = currentId;
+          if (currentEvent === 'stream.gap') {
+            // 服务端重启或慢客户端溢出：立即拉取一次快照对齐 UI
+            await onSnapshotResync(runId);
+          } else {
+            onEvent(JSON.parse(data) as RunFrame, currentId);
+          }
+          currentEvent = 'message';
+        }
+      }
+    }).catch(() => {
+      // 网络闪断后带 Last-Event-ID 自动重连；后台 AgentRun 不受影响
+      setTimeout(connect, 1500);
+    });
+    return controller;
+  };
+
+  return { runId, operationKey, controller: connect() };
+}
+```

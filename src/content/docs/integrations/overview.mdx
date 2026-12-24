@@ -1,0 +1,71 @@
+---
+title: 扩展体系与自定义扩展
+description: 总览 Ja 1.0 的 7 大官方可选扩展模块，并学习如何使用 AgentExtension 封装自有业务扩展。
+---
+
+{/* @author kongweiguang */}
+
+import { Tabs, TabItem } from '@astrojs/starlight/components';
+
+Ja 坚持**“微内核 + 可插拔边缘扩展”**的架构原则：`ja-agent-core` 不强绑数据库、MCP、YAML、Docker、Micrometer 或任何 Web 框架，所有生产周边能力都封装在 `extensions/` 下的 **7 个独立模块**中，业务按需引入，零冗余传递依赖。
+
+## 1. 官方 7 大扩展模块总览
+
+| 模块（ArtifactId） | 根包名 | 依赖边界 | 核心能力与适用场景 | 详细文档 |
+| --- | --- | --- | --- | --- |
+| `ja-agent-store-jdbc` | `ja.agent.store.jdbc` | `ja-agent-core`、`ja-ai` | `ja_schema_version` + 10 表事务化 `JdbcAgentStore`，`ddlScript(JdbcDialect)` | [JDBC 持久化](/integrations/jdbc-store) |
+| `ja-agent-mcp` | `ja.agent.mcp` | `ja-agent-core`、OkHttp | Streamable HTTP / stdio MCP 客户端、`McpEndpointPolicy`、`DispatchState`、`onSnapshotChanged` | [MCP 扩展](/integrations/mcp) |
+| `ja-agent-skills` | `ja.agent.skills` | `ja-agent-core`、Jackson YAML | 懒加载 `SKILL.md` 目录、`SkillScope` 多租户动态隔离、`onSnapshotChanged` 与 `read_skill` | [Skills 目录](/integrations/skills) |
+| `ja-agent-skills-jdbc` | `ja.agent.skills.jdbc` | `ja-agent-skills`、JDK `DataSource` | `ja_schema_version` + 单表 `ja_skill`，`ddlScript(Dialect)` 与读写分离 `JdbcSkillWriter` | [JDBC 技能库](/integrations/skills) |
+| `ja-agent-workspace` | `ja.agent.workspace` | `ja-agent-core`（纯 JDK） | 最小 3+1 `Workspace` SPI、`LocalWorkspaceProvider`（`maxScannedEntries=10_000`） | [本地工作区](/integrations/workspace) |
+| `ja-agent-sandbox-docker` | `ja.agent.sandbox.docker` | `ja-agent-workspace` | Docker CLI 沙箱、`DockerSecurityPolicy`（`--cap-drop=ALL`、`network=none`）、`OUTCOME_UNKNOWN` 映射 | [Docker 容器沙箱](/integrations/docker-sandbox) |
+| `ja-agent-observability` | `ja.agent.observability` | `ja-agent-core`、Micrometer（OTel 可选） | **37 项**低基数指标、7 项 Observation 与 `OtelExecutionTraceBridge` | [可观测性与追踪](/integrations/observability) |
+
+### 按场景组合推荐
+
+- **轻量单机 / 本地工具**：`ja-agent-core`（内置 `JsonlAgentStore`） + `ja-agent-skills` + `ja-agent-workspace`。
+- **企业多副本 Web 服务**：`ja-agent-spring-boot-starter`（或 `ja-agent-solon-starter`） + `ja-agent-store-jdbc` + `ja-agent-observability` + 按需 `ja-agent-mcp` / `ja-agent-skills-jdbc`。
+- **代码生成与脚本执行 Agent**：在上述基础上叠加 `ja-agent-sandbox-docker`，把文件读写与命令执行完全收进禁网隔离容器。
+
+## 2. `AgentExtension` 扩展协议
+
+```java
+package io.github.kongweiguang.ja.agent.extension;
+
+public interface AgentExtension extends AutoCloseable {
+    String name();
+
+    default ResourceOwnership ownership() {
+        return ResourceOwnership.BORROWED;
+    }
+
+    ExtensionSnapshot snapshot();
+
+    @Override
+    default void close() {}
+}
+```
+
+挂载方式：
+
+<Tabs>
+  <TabItem label="纯 Java">
+```java
+AgentRuntime runtime = Ja.agent()
+        .model(model)
+        .extension(new KnowledgeBaseExtension(kbClient))
+        .build();
+```
+  </TabItem>
+  <TabItem label="Spring Boot / Solon">
+```java
+@Bean
+public AgentExtension knowledgeBaseExtension(KnowledgeClient kbClient) {
+    return new KnowledgeBaseExtension(kbClient);
+}
+```
+  </TabItem>
+</Tabs>
+
+- **不可变快照与刷新钩子**：`McpExtension` 与 `SkillsExtension` 均提供 **`onSnapshotChanged(Runnable)`** 刷新通知钩子，底层目录变化时无锁发布新版本快照。
+- **所有权区分**：`OWNED` 随 `AgentRuntime.close()` 自动关闭；`BORROWED` 由外部容器管理。

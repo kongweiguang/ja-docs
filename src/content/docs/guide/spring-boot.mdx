@@ -1,0 +1,273 @@
+---
+title: Spring Boot 集成
+description: 使用 ja-agent-spring-boot-starter 接入 Spring Boot 3.5，包含 JDBC 自动装配、ModelRouteResolver、拆分式 POST /runs + 可重连 SSE、Actuator 健康检查与完整配置参考。
+---
+
+{/* @author kongweiguang */}
+
+`ja-agent-spring-boot-starter` 为 **Spring Boot 3.5**（基线 `3.5.14`）提供开箱即用的自动装配能力，同时严格保持 `ja-ai` 与 `ja-agent-core` 的零 Spring 依赖。
+
+引入 Starter 后，你可以：
+- 通过 `application.yml` 中的 `ja.agent.*` 声明模型（含 `temperature`）、存储（`MEMORY` / `JSONL` / `JDBC`）、HTTP 连接池（`http.*`）、有界队列（`pending-queue.*`）、成本策略（`budget.cost-policy`）、压缩、重试、死循环保护、准入限流、审批、子任务、附件和 SSE 参数；
+- 通过 **`ModelRouteResolver`** 自动解析官方协议默认端点与凭据，绝不跨源/跨协议静默继承主模型密钥；
+- 在任意 Spring `@Component` / `@Service` 上标注 `@JaTool`，由代理感知扫描器自动注册为工具；
+- 直接声明 `AgentStore`、`AgentExtension`、`AgentMiddleware`、`ToolGuardrail`、`RunProfile` 等 Bean，自动装配进全局共享的 `AgentRuntime`（并自动接入 `OtelExecutionTraceBridge` 与 Actuator `JaAgentHealthIndicator`）；
+- 在 Spring MVC 控制器中注入 `AgentSseBridge`，暴露支持三段式 `Last-Event-ID` 断线续传且**断线不取消后台运行**的 SSE 端点。
+
+## 1. 引入依赖
+
+```xml
+<dependencies>
+  <!-- Ja Spring Boot Starter（自动引入 ja-ai 与 ja-agent-core） -->
+  <dependency>
+    <groupId>io.github.kongweiguang</groupId>
+    <artifactId>ja-agent-spring-boot-starter</artifactId>
+    <version>1.0.0</version>
+  </dependency>
+
+  <!-- 如需暴露 SSE 端点，引入 Spring Web MVC -->
+  <dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-web</artifactId>
+  </dependency>
+
+  <!-- 可选：生产多节点 JDBC 持久化（配合 ja.agent.store.type: jdbc） -->
+  <dependency>
+    <groupId>io.github.kongweiguang</groupId>
+    <artifactId>ja-agent-store-jdbc</artifactId>
+    <version>1.0.0</version>
+  </dependency>
+</dependencies>
+```
+
+## 2. 推荐生产 `application.yml`
+
+```yaml
+ja:
+  agent:
+    enabled: true
+    system-prompt: "你是一个严谨的后端业务助手。"
+    max-turns: 16
+    model:
+      provider: deepseek
+      name: deepseek-chat
+      api: openai-completions
+      endpoint: https://api.deepseek.com/v1/chat/completions
+      credential-id: DEEPSEEK_API_KEY # 默认为 null（官方端点由 ModelRouteResolver 自动匹配）
+      temperature: 0.2
+      thinking-level: OFF
+      max-tokens: 4096
+    store:
+      type: jdbc                 # MEMORY (默认) | JSONL | JDBC (需 ja-agent-store-jdbc + DataSource)
+      auto-install-schema: false # 生产默认仅校验 Schema，建议由 Flyway/Liquibase 显式建表
+    # auto-recovery 为三态 Boolean：省略/null 时 JDBC 默认为 true，MEMORY/JSONL 默认为 false
+    http:
+      connect-timeout: 10s
+      read-timeout: 120s
+      write-timeout: 30s
+      max-requests: 128
+      max-requests-per-host: 64
+      max-idle-connections: 16
+      keep-alive-duration: 5m
+    pending-queue:
+      max-items: 64
+      max-bytes: 2097152
+    budget:
+      cost-policy: track-if-available # 配置 max-cost-amount 与 max-cost-currency 后自动升级为 REQUIRE_PRICING
+    compaction:
+      enabled: true
+      context-window-tokens: 128000
+      output-reserve-tokens: 8192
+      auto-compact-threshold: 0.80
+      summary:
+        mode: DETERMINISTIC      # DETERMINISTIC | MODEL | AUTO
+    sse:
+      buffer-size: 256
+      heartbeat-interval: 15s
+      max-timeout: 10m
+```
+
+:::tip[关于 `ModelRouteResolver` 与默认 `credential-id`]
+Ja 1.0 中 `ja.agent.model.credential-id` 默认为 **`null`**。不填写 `endpoint` 或 `credential-id` 时，`ModelRouteResolver` 会仅针对官方协议与规范 Origin（`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini` / `mock`）解析默认端点和默认环境变量名。
+同时，**摘要模型（`compaction.summary.model-*`）绝不会在不同 Origin 或不同协议间静默继承主模型凭据**——自建代理或跨厂商路由时请显式指定 `credential-id`。
+:::
+
+## 3. 注册 `@JaTool` 与拆分式可重连 SSE 接口
+
+### 声明工具 Bean
+
+`JaToolBeanScanner` 实现了最低优先级的 `BeanPostProcessor`（确保在 Spring AOP 代理创建之后执行），会自动扫描容器中的 `@JaTool` 方法。对于 `@Transactional` 或自定义切面代理的 Bean，会优先保留代理调用链，仅在代理丢失注解时回退到单例目标对象（绝不拆解非单例代理）。
+
+```java
+import io.github.kongweiguang.ja.agent.tool.JaParam;
+import io.github.kongweiguang.ja.agent.tool.JaTool;
+import io.github.kongweiguang.ja.agent.tool.ToolCallContext;
+import org.springframework.stereotype.Component;
+
+@Component
+public class OrderTools {
+
+    @JaTool(name = "query_order", description = "查询订单状态", readOnly = true)
+    public String queryOrder(
+            @JaParam(description = "订单编号") String orderId,
+            ToolCallContext ctx) {
+        return "tenant=" + ctx.sessionKey().tenantId() + ", order=" + orderId + ", status=PAID";
+    }
+}
+```
+
+### 生产最佳实践：拆分 `POST /runs` 与 `GET /runs/{runId}/events`
+
+**不要**用单个 `POST /chat` 同时启动运行并返回 SSE——弱网重试或页面刷新时极易造成重复创建运行或丢事件。请严格拆分为：
+1. **`POST /runs`**：携带客户端幂等 `operationKey` 创建/启动运行，立即返回 `202 Accepted` 和 `runId`；
+2. **`GET /runs/{runId}/events`**：通过 `Last-Event-ID`（`journalCursor:streamEpoch:liveSequence`）订阅或断线重连，线协议帧携带 `deliveryMode: REPLAY | LIVE`。
+
+```java
+import io.github.kongweiguang.ja.agent.AgentRuntime;
+import io.github.kongweiguang.ja.agent.run.AgentRun;
+import io.github.kongweiguang.ja.agent.run.RunKey;
+import io.github.kongweiguang.ja.agent.run.RunRequest;
+import io.github.kongweiguang.ja.agent.session.SessionKey;
+import io.github.kongweiguang.ja.agent.spring.web.AgentSseBridge;
+import java.time.Duration;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+
+@RestController
+public class RunController {
+
+    private final AgentRuntime runtime;
+    private final AgentSseBridge sseBridge;
+
+    public RunController(AgentRuntime runtime, AgentSseBridge sseBridge) {
+        this.runtime = runtime;
+        this.sseBridge = sseBridge;
+    }
+
+    public record CreateRunRequest(String sessionId, String prompt, String operationKey) {}
+    public record CreateRunResponse(String sessionId, String runId, String state) {}
+
+    // 1. 幂等创建/启动运行；若抛出 C0409 (RUN_ADMISSION_OUTCOME_UNKNOWN)，切勿更换 operationKey，应按原 key 查询对账
+    @PostMapping("/runs")
+    public ResponseEntity<CreateRunResponse> createRun(@RequestBody CreateRunRequest request) {
+        // 生产环境应从认证上下文提取可信 tenantId 与 userId
+        SessionKey sessionKey = new SessionKey("tenant-acme", "user-42", request.sessionId());
+        AgentRun<String> run = runtime.openSession(sessionKey).start(RunRequest.<String>builder()
+                .text(request.prompt())
+                .operationKey(request.operationKey())
+                .build());
+        return ResponseEntity.accepted()
+                .body(new CreateRunResponse(run.sessionId(), run.runId(), run.state().name()));
+    }
+
+    // 2. 订阅或重连 SSE（Last-Event-ID 格式: journalCursor:streamEpoch:liveSequence）
+    @GetMapping(path = "/runs/{runId}/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter streamRun(
+            @PathVariable String runId,
+            @RequestParam String sessionId,
+            @RequestHeader(name = "Last-Event-ID", required = false) String lastEventId) {
+        RunKey runKey = new RunKey(new SessionKey("tenant-acme", "user-42", sessionId), runId);
+        return sseBridge.bridge(runKey, lastEventId, Duration.ofMinutes(5));
+    }
+}
+```
+
+:::caution[处理 `C0409` (`RUN_ADMISSION_OUTCOME_UNKNOWN`)]
+如果 `session.start(...)` 在持久层受理边界遭遇超时/断连并抛出 `C0409`，运行可能已经成功入库。**绝不要换一个新的 `operationKey` 重试**，而应按原始 `operationKey` 查询确认运行是否已创建。详见 [错误码与排障手册](/reference/error-codes)。
+:::
+
+### `AgentSseBridge` 工作机制
+
+- **三段式游标 `Last-Event-ID`**：每帧 ID 格式为 `journalCursor:streamEpoch:liveSequence`（例如 `4:1:12`），数据帧携带 `deliveryMode: REPLAY | LIVE`。重连时先订阅实时通道、再按页重放持久化里程碑并自动去重，无缝衔接实时流；畸形游标安全回退到 `0:0:0`。
+- **每连接独立有界缓冲**：每个 SSE 连接拥有独立有界队列（默认 `256`）与专属虚拟线程写循环。慢客户端不会阻塞模型输出或其他连接；缓冲溢出或 `streamEpoch` 变化时发送显式 `stream.gap` 帧通知前端刷新快照。
+- **自动心跳与终态收口**：空闲期间按 `ja.agent.sse.heartbeat-interval`（默认 `15s`）发送 `event: heartbeat` / `data: {}`；遇到终态事件自动完成 `SseEmitter`。
+- **断线保活不取消**：客户端关闭浏览器、网络中断、超时或应用关闭 `bridge.close()` 时，仅解除订阅句柄，**绝不取消后台正在执行的 `AgentRun`**。
+
+## 4. 自动装配机制、健康检查与 SPI 扩展点
+
+Starter 通过自动配置类完成装配（全部受 `ja.agent.enabled=true` 控制）：
+
+1. **`JaAgentObservabilityAutoConfiguration`**：当 classpath 存在 `ja-agent-observability` 与 `MeterRegistry` Bean 且 `ja.agent.observability.enabled=true` 时，自动装配 `ObservabilityMiddleware`、绑定 `operationalMetrics(observability.metrics())`，并在存在 `opentelemetry-api` 时自动装配 `OtelExecutionTraceBridge`。
+2. **`JaAgentAutoConfiguration`**：按需注册默认 Bean（均带 `@ConditionalOnMissingBean`），支持通过 `ja.agent.store.type=jdbc` 直接装配 `JdbcAgentStore`，并自动收集宿主容器中的所有扩展 Bean。
+3. **`JaAgentWebAutoConfiguration`**：当 classpath 存在 Spring MVC `SseEmitter` 与 `EventDelivery` 时，自动装配 `AgentSseBridge`。
+4. **`JaAgentHealthIndicator`**：当引入 Spring Boot Actuator 时，自动注册健康检查指标，反映 `RuntimeState`（`RUNNING` / `DRAINING` / `CLOSING` / `CLOSED`）与运行状态，便于 K8s `readinessProbe` 在两阶段排空期间摘除流量。
+
+### 宿主声明即可自动接入的 Bean
+
+| Bean 类型 | 收集方式 | 用途 |
+| --- | --- | --- |
+| `AgentStore` | 单 Bean 覆盖 | 替换默认的 Memory/JSONL/JDBC `AgentStore` |
+| `CredentialResolver` / `RetryPolicy` / `HttpTransport` / `ProviderRegistry` | 单 Bean 覆盖 | 自定义凭据中心（Vault/KMS）、重试或网络代理 |
+| `ModelProvider` | 多 Bean 排序收集 | 追加或覆盖内置模型协议适配器 |
+| `AgentTool` / `@JaTool` Bean | 多 Bean 排序收集 | 注册编程式或注解式工具 |
+| `AgentExtension` | 多 Bean 排序收集 | 挂载 `McpExtension`、`SkillsExtension`、`WorkspaceExtension` 等 |
+| `AgentMiddleware` | 多 Bean 排序收集 | 挂载拦截中间件（含自动装配的 `ObservabilityMiddleware`） |
+| `ToolGuardrail` | 多 Bean 排序收集 | 挂载全局工具安全守卫 |
+| `ContextContributor` / `PromptSection` | 多 Bean 排序收集 | 注入动态上下文或静态提示词分段 |
+| `RunProfile` / `OutputContract<?>` | 多 Bean 排序收集 | 预注册多套运行配置模板与结构化输出契约 |
+| `TurnPlanner` / `ModelRouter` / `CostEstimator` / `ExecutionTraceBridge` | 单 Bean 覆盖 | 定制路由、成本估算、每轮规划或 OTel 追踪桥接 |
+| `TokenEstimator` / `SummaryGenerator` / `CompactionStrategy` | 单 Bean 覆盖 | 定制 Token 估算、摘要生成器或压缩策略 |
+| `ApprovalPolicy` / `SubRunPolicy` / `LiveEventChannel` / `Clock` | 单 Bean 覆盖 | 覆盖审批策略、子任务策略、事件通道或测试时钟 |
+| `AgentRuntimeCustomizer` | 多 Bean 按 `@Order` 排序 | 在 `builder.build()` 前执行最后一步编程式定制 |
+
+## 5. `ja.agent.*` 完整配置参考
+
+### 核心顶层配置
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `ja.agent.enabled` | `boolean` | `true` | 是否启用 Ja 自动装配 |
+| `ja.agent.system-prompt` | `String` | `""` | 默认系统提示词 |
+| `ja.agent.default-profile` | `String` | `null` | 默认激活的 `RunProfile` ID |
+| `ja.agent.max-turns` | `int` | `16` | 单次 Run 最大推理轮次 |
+| `ja.agent.shutdown-timeout` | `Duration` | `15s` | 关闭 `AgentRuntime` 的最大等待时间 |
+| `ja.agent.executing-claim-lease` | `Duration` | `60s` | 执行租约有效期（崩溃恢复判定基准） |
+| `ja.agent.auto-recovery` | `Boolean` | **三态**：JDBC `true`，其余 `false` | 是否启动后台崩溃恢复扫描器 |
+| `ja.agent.recovery-interval` | `Duration` | `30s` | 恢复扫描周期 |
+| `ja.agent.max-cached-sessions` | `int` | `1024` | 内存会话句柄缓存上限 |
+| `ja.agent.steering-mode` | `QueueDrainMode` | `ONE_AT_A_TIME` | Steering 队列消费模式（位于 `ja.agent.run.QueueDrainMode`） |
+| `ja.agent.follow-up-mode` | `QueueDrainMode` | `ONE_AT_A_TIME` | Follow-up 队列消费模式 |
+
+### 模型、存储、HTTP 与重试
+
+| 配置项 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `ja.agent.model.provider` | `String` | `openai` | 模型提供商标识 |
+| `ja.agent.model.name` | `String` | `gpt-4.1-mini` | 模型名称 |
+| `ja.agent.model.api` | `String` | `openai-completions` | 协议标识（`openai-completions` / `openai-responses` / `anthropic-messages` / `google-gemini` / `mock`） |
+| `ja.agent.model.endpoint` | `URI` | 按官方 Origin 自动推导 | 自定义网关地址 |
+| `ja.agent.model.credential-id` | `String` | **`null`** | 凭据键名（官方端点由 `ModelRouteResolver` 解析） |
+| `ja.agent.model.api-key` | `String` | `null` | 本地开发覆盖密钥（自动脱敏，生产勿硬编码） |
+| `ja.agent.model.temperature` | `Double` | `null` | 采样温度覆盖（随 `RunProfileSnapshot` 持久化） |
+| `ja.agent.model.thinking-level` | `ThinkingLevel` | `OFF` | 推理思考深度（`OFF` / `LOW` / `MEDIUM` / `HIGH`） |
+| `ja.agent.model.max-tokens` | `Integer` | `null` | 最大输出 Token |
+| `ja.agent.store.type` | `StoreType` | `MEMORY` | 存储类型：`MEMORY` / `JSONL` / **`JDBC`** |
+| `ja.agent.store.directory` | `String` | `${java.io.tmpdir}/ja-agent-sessions` | `JSONL` 模式落盘目录 |
+| `ja.agent.store.auto-install-schema` | `boolean` | **`false`** | `JDBC` 模式下是否在启动时自动建表（生产建议 `false` 只做校验） |
+| `ja.agent.http.*` | `OkHttpTransportOptions` | `10s / 120s / 30s / null / 128 / 64 / 16 / 5m` | `connect-timeout` / `read-timeout` / `write-timeout` / `call-timeout` / `max-requests` / `max-requests-per-host` / `max-idle-connections` / `keep-alive-duration` |
+| `ja.agent.retry.*` | — | `max-attempts=3`, `initial-delay=300ms`, `max-delay=10s` | 指数退避重试（尊重 `Retry-After` 与剩余期限） |
+
+### 治理、队列、压缩、SSE 与可观测性
+
+| 配置分组 | 关键配置项及默认值 |
+| --- | --- |
+| `ja.agent.pending-queue.*` | `max-items=64`、`max-bytes=2097152`（2 MiB） |
+| `ja.agent.budget.*` | `max-model-calls` / `max-tool-calls` / `max-input-tokens` / `max-output-tokens` / `max-total-tokens` / `max-active-duration` / `deadline` / `max-cost-amount` + `max-cost-currency` / `cost-policy=track-if-available`（设 `max-cost` 时自动升级 `REQUIRE_PRICING`） |
+| `ja.agent.compaction.*` | `enabled=true`、`context-window-tokens=128000`、`output-reserve-tokens=8192`、`auto-compact-threshold=0.80`、`keep-recent-turns=4`、`summary.mode=DETERMINISTIC`、`overflow-recovery.enabled=true` |
+| `ja.agent.tool-execution.*` | `timeout=30s`、`mode=PARALLEL`、`max-concurrent=8`、`max-replay-attempts=1` |
+| `ja.agent.loop-guard.*` | `enabled=true`、`window-size=8`、`repeat-threshold=3`、`consecutive-failure-threshold=3`、`exempt-tools=[ask_user, wait_subtasks]` |
+| `ja.agent.prompt-cache.*` | `mode=OFF`、`cache-key=null`、`retention=null`、`cache-system-prompt=false`、`cache-tools=false`、`cache-history-breakpoint=false` |
+| `ja.agent.admission.*` | `max-global-concurrent-runs=64`、`max-tenant-concurrent-runs=16`、`max-concurrent-tools-per-run=4`、`max-global-concurrent-tools=32`、`acquire-timeout=10s` |
+| `ja.agent.approval.*` | `timeout=24h`、`policy-revision=v1`、`required-tools=[]` |
+| `ja.agent.subrun.*` | `max-depth=2`、`max-concurrent-children=4`、`inherit-attachments=false`、`enable-subtask-tool=false`、`allowed-tools=[]` |
+| `ja.agent.attachments.*` | `max-file-bytes=10485760`、`max-request-bytes=26214400`、`max-attachments-per-message=8`、`max-attachments-per-request=16` |
+| `ja.agent.sse.*` | `buffer-size=256`、`heartbeat-interval=15s`、`max-timeout=10m` |
+| `ja.agent.observability.*` | `enabled=true`、`metrics-enabled=true`、`tracing-enabled=false`、`histogram-enabled=false`、`allowed-providers=[openai, anthropic, mock]` |
