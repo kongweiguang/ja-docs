@@ -1,6 +1,6 @@
 ---
 title: 运行时、双层循环与事件体系
-description: 深入理解 Ja 1.0 的 6 阶段 RunEngine、双队列机制、两阶段优雅 drain()、CostPolicy、PendingQueuePolicy 与 27 种事件协议。
+description: 深入理解 Ja 0.3.3 的 6 阶段 RunEngine、双队列机制、两阶段优雅 drain()、CostPolicy、PendingQueuePolicy 与 27 种事件协议。
 ---
 
 <!-- @author kongweiguang -->
@@ -35,7 +35,7 @@ flowchart TB
 
 ### `RuntimeState` 与两阶段优雅排空（`drain`）
 
-Ja 1.0 明确建模运行时生命周期状态机 **`RuntimeState`**：`RUNNING` → `DRAINING` → `CLOSING` → `CLOSED`。在 Kubernetes 滚动发版时，先调用 `runtime.drain(Duration)` 停止受理新运行并等待活跃执行段收敛，再执行 `close()`：
+Ja 0.3.3 明确建模运行时生命周期状态机 **`RuntimeState`**：`RUNNING` → `DRAINING` → `CLOSING` → `CLOSED`。在 Kubernetes 滚动发版时，先调用 `runtime.drain(Duration)` 停止受理新运行并等待活跃执行段收敛，再执行 `close()`：
 
 ```java
 import io.github.kongweiguang.ja.agent.run.DrainResult;
@@ -48,7 +48,7 @@ runtime.close();
 
 ## 2. Pi 双层循环与 6 阶段 `RunEngine`
 
-无论是一次新请求、HITL 审批恢复、子任务唤醒还是节点崩溃后的自动恢复，Ja 1.0 中的一切推进都收敛到同一个确定性状态机 **`RunEngine.advance(...)`**。
+无论是一次新请求、HITL 审批恢复、子任务唤醒还是节点崩溃后的自动恢复，Ja 0.3.3 中的一切推进都收敛到同一个确定性状态机 **`RunEngine.advance(...)`**。
 
 ```mermaid
 flowchart TD

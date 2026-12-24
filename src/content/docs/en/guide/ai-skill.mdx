@@ -1,38 +1,38 @@
 ---
 title: AI Coding Skill
-description: Install the official progressive-disclosure Ja 1.0 skill via npx skills add kongweiguang/Ja so AI coding assistants generate accurate Ja code.
+description: Install the official progressive-disclosure Ja 0.3.3 skill via npx skills add open-ja/ja so AI coding assistants generate accurate Ja code.
 ---
 
 {/* @author kongweiguang */}
 
 import { Tabs, TabItem } from '@astrojs/starlight/components';
 
-If you build Java backend applications on Ja 1.0 with **Claude Code**, **Cursor**, **Codex**, **Antigravity**, **Windsurf**, or **Cline**, install the official **`ja-agent` Skill**.
+If you build Java backend applications on Ja 0.3.3 with **Claude Code**, **Cursor**, **Codex**, **Antigravity**, **Windsurf**, or **Cline**, install the official **`ja-agent` Skill**.
 
 ## 1. One-Command Install (Recommended)
 
-Ja 1.0 ships a [Agent Skills](https://agentskills.io/)-compliant **multi-file progressive-disclosure** package (`skills/ja-agent/`): it uses minimal context at startup and loads focused `references/` guides only on demand.
+Ja 0.3.3 ships a [Agent Skills](https://agentskills.io/)-compliant **multi-file progressive-disclosure** package (`skills/ja-agent/`): it uses minimal context at startup and loads focused `references/` guides only on demand.
 
 <Tabs>
   <TabItem label="npx skills add (Recommended)">
 ```bash
 # Install into the current project (auto-detects Claude Code / Cursor / Codex / Antigravity, etc.)
-npx skills add kongweiguang/Ja
+npx skills add open-ja/ja
 
 # Install only ja-agent for a specific agent
-npx skills add kongweiguang/Ja --skill ja-agent --agent claude-code
+npx skills add open-ja/ja --skill ja-agent --agent claude-code
 ```
   </TabItem>
   <TabItem label="Single-file curl (macOS / Linux)">
 ```bash
 # Generic .agents/skills (Codex / Antigravity / Cursor)
 mkdir -p .agents/skills/ja-agent
-curl -fsSL https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md \
+curl -fsSL https://raw.githubusercontent.com/open-ja/ja/main/SKILL.md \
   -o .agents/skills/ja-agent/SKILL.md
 
 # Or Claude Code
 mkdir -p .claude/skills/ja-agent
-curl -fsSL https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md \
+curl -fsSL https://raw.githubusercontent.com/open-ja/ja/main/SKILL.md \
   -o .claude/skills/ja-agent/SKILL.md
 ```
   </TabItem>
@@ -40,7 +40,7 @@ curl -fsSL https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md \
 ```powershell
 New-Item -ItemType Directory -Force -Path .agents\skills\ja-agent | Out-Null
 Invoke-WebRequest `
-  -Uri https://raw.githubusercontent.com/kongweiguang/Ja/main/SKILL.md `
+  -Uri https://raw.githubusercontent.com/open-ja/ja/main/SKILL.md `
   -OutFile .agents\skills\ja-agent\SKILL.md
 ```
   </TabItem>
@@ -59,9 +59,9 @@ skills/ja-agent/
     └── error-codes.md               # Complete 28 JaErrorCode entries (A0100..C0409) & recovery actions
 ```
 
-## 2. High-Frequency API Anti-Hallucination Checklist (Ja 1.0.0)
+## 2. High-Frequency API Anti-Hallucination Checklist (Ja 0.3.3)
 
-| Common Mistake / Legacy `0.3.x` API | Correct Ja 1.0.0 API |
+| Common Mistake / Legacy `0.3.0–0.3.2` API | Correct Ja 0.3.3 API |
 | --- | --- |
 | `Ja.agent().sessionStore(store)` | **`Ja.agent().store(store)`** |
 | `session.prompt(text, operationKey)` | **`session.start(RunRequest.builder().text(text).operationKey(opKey).build())`** |

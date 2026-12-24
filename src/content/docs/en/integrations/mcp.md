@@ -13,7 +13,7 @@ description: Integrate external tools via Streamable HTTP and stdio MCP clients 
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-mcp</artifactId>
-  <version>1.0.0</version>
+  <version>0.3.3</version>
 </dependency>
 ```
 

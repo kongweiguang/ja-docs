@@ -13,7 +13,7 @@ description: Write zero-credential deterministic tests using ScriptedModelScenar
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-testkit</artifactId>
-  <version>1.0.0</version>
+  <version>0.3.3</version>
   <scope>test</scope>
 </dependency>
 ```

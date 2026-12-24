@@ -5,7 +5,7 @@ description: Unify tool approvals, built-in ask_user structured forms, and child
 
 <!-- @author kongweiguang -->
 
-Ja 1.0 uses one unified **`SuspensionBatch`** mechanism for all three suspension workflows: **tool approvals (`APPROVAL`)**, **interactive user forms (`USER_INPUT`)**, and **child-run waits (`CHILD_WAIT`)**. Suspended runs have zero side effects, release leases, occupy no threads, and resume seamlessly across HTTP requests, page refreshes, or cluster nodes on the exact same `AgentRun<T>`.
+Ja 0.3.3 uses one unified **`SuspensionBatch`** mechanism for all three suspension workflows: **tool approvals (`APPROVAL`)**, **interactive user forms (`USER_INPUT`)**, and **child-run waits (`CHILD_WAIT`)**. Suspended runs have zero side effects, release leases, occupy no threads, and resume seamlessly across HTTP requests, page refreshes, or cluster nodes on the exact same `AgentRun<T>`.
 
 ## 1. Unified Suspension State Machine
 

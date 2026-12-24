@@ -13,7 +13,7 @@ description: 零重依赖 Docker CLI 隔离沙箱，默认 network=none、Docker
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-sandbox-docker</artifactId>
-  <version>1.0.0</version>
+  <version>0.3.3</version>
 </dependency>
 ```
 
@@ -29,7 +29,7 @@ WorkspaceExtension dockerExt = new WorkspaceExtension(docker);
 
 ## 2. `DockerSecurityPolicy` 安全默认值
 
-Ja 1.0 内置强化后的 **`DockerSecurityPolicy`** 默认配置：
+Ja 0.3.3 内置强化后的 **`DockerSecurityPolicy`** 默认配置：
 - **`networkMode = "none"`**：彻底禁网；
 - **`--cap-drop=ALL`**：丢弃全部 Linux Capabilities；
 - **`--security-opt=no-new-privileges:true`**：禁止提权；

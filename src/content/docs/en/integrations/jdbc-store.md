@@ -13,7 +13,7 @@ Switch to **`JdbcAgentStore`** when your agent requires **multi-replica HA deplo
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-store-jdbc</artifactId>
-  <version>1.0.0</version>
+  <version>0.3.3</version>
 </dependency>
 ```
 
@@ -36,7 +36,7 @@ JdbcAgentStore store = new JdbcAgentStore(dataSource);
 
 ## 2. Schema Version Table + 10 `ja_*` Core Tables
 
-Ja 1.0 adds **`ja_schema_version`** (`component = 'agent-store'`, `schema_version = 1`) plus 10 tables partitioned by composite key prefix `(tenant_id, user_id, session_id)` with `ON DELETE CASCADE`:
+Ja 0.3.3 adds **`ja_schema_version`** (`component = 'agent-store'`, `schema_version = 1`) plus 10 tables partitioned by composite key prefix `(tenant_id, user_id, session_id)` with `ON DELETE CASCADE`:
 
 | # | Table | Responsibility |
 | --- | --- | --- |
@@ -69,4 +69,4 @@ When upgrading a pre-1.0 table where `ja_run.first_entry_id` was `NOT NULL`, run
 :::
 
 - At startup `AgentRuntime` invokes `reconcileOpenChildWaits()` (paging `store.listAllSessions(128, offset)` to inspect `SUSPENDED` runs) **even when `autoRecovery = false`**.
-- If legacy `0.3.x` tables (such as `ja_session_entry`) are detected, `install()` and `verify()` fail fast rather than silently misreading data.
+- If legacy `0.3.0–0.3.2` tables (such as `ja_session_entry`) are detected, `install()` and `verify()` fail fast rather than silently misreading data.

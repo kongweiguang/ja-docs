@@ -5,7 +5,7 @@ description: 使用 OutputContracts.forRecord 将推理输出校验并解码为�
 
 <!-- @author kongweiguang -->
 
-Ja 1.0 通过 **`OutputContract<T>`** 提供端到端的结构化输出能力：从 Java 类型自动生成严格的 Draft 2020-12 JSON Schema、按模型能力选择原生结构化或工具回退策略、执行严格 JSON 解析与 Schema 校验，并在格式违规时触发有界自纠错。
+Ja 0.3.3 通过 **`OutputContract<T>`** 提供端到端的结构化输出能力：从 Java 类型自动生成严格的 Draft 2020-12 JSON Schema、按模型能力选择原生结构化或工具回退策略、执行严格 JSON 解析与 Schema 校验，并在格式违规时触发有界自纠错。
 
 ## 1. 快速上手：嵌套 `Record` + `Enum` + `Optional` + `@JsonProperty`
 

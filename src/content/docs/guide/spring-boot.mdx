@@ -22,7 +22,7 @@ description: 使用 ja-agent-spring-boot-starter 接入 Spring Boot 3.5，包含
   <dependency>
     <groupId>io.github.kongweiguang</groupId>
     <artifactId>ja-agent-spring-boot-starter</artifactId>
-    <version>1.0.0</version>
+    <version>0.3.3</version>
   </dependency>
 
   <!-- 如需暴露 SSE 端点，引入 Spring Web MVC -->
@@ -35,7 +35,7 @@ description: 使用 ja-agent-spring-boot-starter 接入 Spring Boot 3.5，包含
   <dependency>
     <groupId>io.github.kongweiguang</groupId>
     <artifactId>ja-agent-store-jdbc</artifactId>
-    <version>1.0.0</version>
+    <version>0.3.3</version>
   </dependency>
 </dependencies>
 ```
@@ -88,7 +88,7 @@ ja:
 ```
 
 :::tip[关于 `ModelRouteResolver`、`base-url` 与默认 `credential-id`]
-Ja 1.0 中 `ja.agent.model.provider` 默认为 **`null`**（由 `api` 推断），`ja.agent.model.credential-id` 默认为 **`null`**。**`provider` 只是可观测性标签，绝不会选择厂商端点或切换协议**——`provider: deepseek` 并不代表请求会发往 DeepSeek。
+Ja 0.3.3 中 `ja.agent.model.provider` 默认为 **`null`**（由 `api` 推断），`ja.agent.model.credential-id` 默认为 **`null`**。**`provider` 只是可观测性标签，绝不会选择厂商端点或切换协议**——`provider: deepseek` 并不代表请求会发往 DeepSeek。
 
 **接入第三方厂商（如 DeepSeek）时必须显式配置 `base-url`**（例如 `https://api.deepseek.com/v1`）。如果只写 `provider: deepseek` + `credential-id: DEEPSEEK_API_KEY` 却省略 `base-url`，请求仍会发往官方默认端点并失败。旧的 `endpoint` 类模型属性已废弃，启动时会快速失败，请统一改用 `base-url`。
 

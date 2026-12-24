@@ -273,7 +273,7 @@ var flatSearchTool = Tools.define(
 3. **自定义 `AgentTool` SPI**：当你需要定制 `origin()` 或把外部环境/策略摘要纳入 `environmentFingerprint()`（审批挂起后防环境漂移）时直接实现 `AgentTool` 接口即可。
 
 :::tip[不要用工具名前缀猜来源：使用密封接口 `ToolOrigin`]
-Ja 1.0 为每个工具提供强类型密封接口 **`ToolOrigin`**（通过 `AgentTool.origin()` 获取）：
+Ja 0.3.3 为每个工具提供强类型密封接口 **`ToolOrigin`**（通过 `AgentTool.origin()` 获取）：
 - `ToolOrigin.Local`：宿主 JVM 内的 `@JaTool` 或 `Tools.define` 本地工具；
 - `ToolOrigin.Extension`：由 `AgentExtension`（如 Skills、Workspace）注册的扩展工具；
 - `ToolOrigin.Mcp`：由 `McpExtension` 桥接的远端 MCP 工具。

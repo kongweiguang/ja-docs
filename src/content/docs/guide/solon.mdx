@@ -15,7 +15,7 @@ description: 使用 ja-agent-solon-starter 接入 Solon 4.1，包含显式 Props
   <dependency>
     <groupId>io.github.kongweiguang</groupId>
     <artifactId>ja-agent-solon-starter</artifactId>
-    <version>1.0.0</version>
+    <version>0.3.3</version>
   </dependency>
 
   <!-- 可选：仅当需要暴露 Solon SSE 端点时引入 -->
@@ -29,14 +29,14 @@ description: 使用 ja-agent-solon-starter 接入 Solon 4.1，包含显式 Props
   <dependency>
     <groupId>io.github.kongweiguang</groupId>
     <artifactId>ja-agent-skills</artifactId>
-    <version>1.0.0</version>
+    <version>0.3.3</version>
   </dependency>
 
   <!-- 可选：生产多节点 JDBC 持久化（配合 ja.agent.store.type: jdbc） -->
   <dependency>
     <groupId>io.github.kongweiguang</groupId>
     <artifactId>ja-agent-store-jdbc</artifactId>
-    <version>1.0.0</version>
+    <version>0.3.3</version>
   </dependency>
 </dependencies>
 ```
@@ -194,7 +194,7 @@ public class RunController {
 
 ### 宿主自定义扩展配置示例
 
-使用下例前请在依赖中加入可选的 `io.github.kongweiguang:ja-agent-skills:1.0.0`（Solon Starter 本身不传递该扩展模块）：
+使用下例前请在依赖中加入可选的 `io.github.kongweiguang:ja-agent-skills:0.3.3`（Solon Starter 本身不传递该扩展模块）：
 
 ```java
 import io.github.kongweiguang.ja.agent.skills.SkillsExtension;

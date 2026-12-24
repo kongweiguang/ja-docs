@@ -1,6 +1,6 @@
 ---
 title: Runtime, Dual Loop & Events
-description: Understand Ja 1.0's 6-phase RunEngine, dual-queue model, two-phase graceful drain(), CostPolicy, PendingQueuePolicy, and all 27 event types.
+description: Understand Ja 0.3.3's 6-phase RunEngine, dual-queue model, two-phase graceful drain(), CostPolicy, PendingQueuePolicy, and all 27 event types.
 ---
 
 <!-- @author kongweiguang -->
@@ -35,7 +35,7 @@ flowchart TB
 
 ### `RuntimeState` & Two-Phase Graceful `drain()`
 
-Ja 1.0 models the runtime lifecycle explicitly via **`RuntimeState`**: `RUNNING` → `DRAINING` → `CLOSING` → `CLOSED`. During Kubernetes rolling deploys, call `runtime.drain(Duration)` first to stop accepting new runs and wait for active segments to converge, then call `close()`:
+Ja 0.3.3 models the runtime lifecycle explicitly via **`RuntimeState`**: `RUNNING` → `DRAINING` → `CLOSING` → `CLOSED`. During Kubernetes rolling deploys, call `runtime.drain(Duration)` first to stop accepting new runs and wait for active segments to converge, then call `close()`:
 
 ```java
 import io.github.kongweiguang.ja.agent.run.DrainResult;

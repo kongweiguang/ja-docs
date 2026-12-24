@@ -13,7 +13,7 @@ description: 使用 JdbcAgentStore 接入 PostgreSQL 16、MySQL 8.4 (utf8mb4_090
 <dependency>
   <groupId>io.github.kongweiguang</groupId>
   <artifactId>ja-agent-store-jdbc</artifactId>
-  <version>1.0.0</version>
+  <version>0.3.3</version>
 </dependency>
 ```
 
@@ -36,7 +36,7 @@ JdbcAgentStore store = new JdbcAgentStore(dataSource);
 
 ## 2. Schema 版本表 + 10 张 `ja_*` 核心表
 
-Ja 1.0 新增统一版本表 **`ja_schema_version`**（`component = 'agent-store'`，`schema_version = 1`），以及 10 张全部以 `(tenant_id, user_id, session_id)` 为复合主键/外键前缀的存储表（级联 `ON DELETE CASCADE`）：
+Ja 0.3.3 新增统一版本表 **`ja_schema_version`**（`component = 'agent-store'`，`schema_version = 1`），以及 10 张全部以 `(tenant_id, user_id, session_id)` 为复合主键/外键前缀的存储表（级联 `ON DELETE CASCADE`）：
 
 | # | 表名 | 核心职责 |
 | --- | --- | --- |
@@ -69,4 +69,4 @@ Ja 1.0 新增统一版本表 **`ja_schema_version`**（`component = 'agent-store
 :::
 
 - 启动时 `AgentRuntime` 会执行 `reconcileOpenChildWaits()`（分页扫描 `store.listAllSessions(128, offset)` 检查 `SUSPENDED` 运行），**即使 `autoRecovery = false` 也会执行**。
-- 若检测到 `0.3.x` 旧表（如 `ja_session_entry`），`install()` 与 `verify()` 会显式拒绝启动避免静默误读写。
+- 若检测到 `0.3.0–0.3.2` 旧表（如 `ja_session_entry`），`install()` 与 `verify()` 会显式拒绝启动避免静默误读写。

@@ -1,6 +1,6 @@
 <!-- @author kongweiguang -->
 
-# Ja Docs (`v1.0.0`)
+# Ja Docs (`v0.3.3`)
 
 Official [Astro Starlight](https://starlight.astro.build/) documentation site (styled with [`starlight-theme-black`](https://github.com/adrian-ub/starlight-theme-black) and Mermaid diagrams via [`astro-mermaid`](https://github.com/joesaby/astro-mermaid)) for **[Ja](https://github.com/open-ja/ja)** — a minimal, pure Java 21 backend AI Agent runtime framework.
 

@@ -80,7 +80,7 @@ HTTP 401/403 错误响应体会被传输层直接丢弃，日志与事件序列�
 
 ## 3. 重试决策（`RetryDecision`）与主备故障转移
 
-Ja 1.0 提供增强的 **`RetryPolicy.evaluate(RetryContext) -> RetryDecision`** 接口，自动尊重服务端 `Retry-After`、控制 `maxRetryAfterWait`、支持注入抖动函数，并严格约束在剩余 `deadline` 内：
+Ja 0.3.3 提供增强的 **`RetryPolicy.evaluate(RetryContext) -> RetryDecision`** 接口，自动尊重服务端 `Retry-After`、控制 `maxRetryAfterWait`、支持注入抖动函数，并严格约束在剩余 `deadline` 内：
 
 ```java
 import io.github.kongweiguang.ja.ai.spi.RetryPolicy;

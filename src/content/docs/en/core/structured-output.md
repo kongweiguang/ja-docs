@@ -5,7 +5,7 @@ description: Decode agent output into nested Java Records via OutputContracts.fo
 
 <!-- @author kongweiguang -->
 
-Ja 1.0 delivers end-to-end typed structured output via **`OutputContract<T>`**: it generates a strict Draft 2020-12 JSON Schema from Java types, picks native structured output or tool fallback from model capabilities, enforces strict JSON parsing and Schema validation, and triggers bounded self-correction on violations.
+Ja 0.3.3 delivers end-to-end typed structured output via **`OutputContract<T>`**: it generates a strict Draft 2020-12 JSON Schema from Java types, picks native structured output or tool fallback from model capabilities, enforces strict JSON parsing and Schema validation, and triggers bounded self-correction on violations.
 
 ## 1. Quickstart: Nested `Record` + `Enum` + `Optional` + `@JsonProperty`
 

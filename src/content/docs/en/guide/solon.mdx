@@ -15,7 +15,7 @@ description: Integrate Solon 4.1 with ja-agent-solon-starter—explicit Props bi
   <dependency>
     <groupId>io.github.kongweiguang</groupId>
     <artifactId>ja-agent-solon-starter</artifactId>
-    <version>1.0.0</version>
+    <version>0.3.3</version>
   </dependency>
 
   <!-- Optional: add only when exposing Solon SSE endpoints -->
@@ -29,14 +29,14 @@ description: Integrate Solon 4.1 with ja-agent-solon-starter—explicit Props bi
   <dependency>
     <groupId>io.github.kongweiguang</groupId>
     <artifactId>ja-agent-skills</artifactId>
-    <version>1.0.0</version>
+    <version>0.3.3</version>
   </dependency>
 
   <!-- Optional: multi-node JDBC persistence (pair with ja.agent.store.type: jdbc) -->
   <dependency>
     <groupId>io.github.kongweiguang</groupId>
     <artifactId>ja-agent-store-jdbc</artifactId>
-    <version>1.0.0</version>
+    <version>0.3.3</version>
   </dependency>
 </dependencies>
 ```
@@ -194,7 +194,7 @@ In Solon apps, always import **`org.noear.solon.web.sse.SseEmitter`** and **`io.
 
 ### Custom Host Extension Configuration
 
-Add the optional `io.github.kongweiguang:ja-agent-skills:1.0.0` dependency before using the example below (the Solon Starter does not transitively include this extension module):
+Add the optional `io.github.kongweiguang:ja-agent-skills:0.3.3` dependency before using the example below (the Solon Starter does not transitively include this extension module):
 
 ```java
 import io.github.kongweiguang.ja.agent.skills.SkillsExtension;

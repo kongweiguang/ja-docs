@@ -1,28 +1,28 @@
 ---
-title: Changelog & v1.0.0 Migration
-description: Full Ja 1.0.0 production-hardening changelog (lifecycle drain, durable cancel, ModelEventSink, security hardening, release verification) and 0.3.x migration table.
+title: Changelog & v0.3.3 Migration
+description: Full Ja 0.3.3 production-hardening changelog (lifecycle drain, durable cancel, ModelEventSink, security hardening, release verification) and 0.3.0–0.3.2 migration table.
 ---
 
 <!-- @author kongweiguang -->
 
-## [1.0.0] — 2026-12-22 (Production-Hardened Unified Release)
+## [0.3.3] — 2026-12-24 (Unified Architecture & Production-Hardened Release)
 
 ### Added
 - **Runtime lifecycle & governance**: `RuntimeState` (`RUNNING` / `DRAINING` / `CLOSING` / `CLOSED`), two-phase graceful **`AgentRuntime.drain(Duration) -> DrainResult`**, `ExecutionAdmissionController.tryAcquireRun(String)`, bounded **`PendingQueuePolicy`** (default `64` items / `2 MiB`), **`CostPolicy`** (`TRACK_IF_AVAILABLE` / `REQUIRE_PRICING`), `AgentSession.startWithProfileDefaults(ProfileRunRequest)`, and **`JaErrorCode.RUN_ADMISSION_OUTCOME_UNKNOWN` (`C0409`)**.
 - **Durable cancellation, cursors & schema versioning**: `CancellationIntent`, `CancelRequest`, `CancelResult`, `LeaseStatus` (`RENEWED` / `CANCEL_REQUESTED` / `FENCE_LOST`), `RenewResult`, `RecoveryCursor`, `DueSuspensionCursor`, `RetentionBatchResult`, `ja_schema_version` (`'agent-store'` / `'agent-skills'`), `JdbcAgentSchema.ddlScript(JdbcDialect)`, and `JdbcSkillSchema.ddlScript(Dialect)`.
 - **AI transport & streaming contracts**: **`ModelEventSink`** and 3-arg `ModelProvider.stream(req, cancel, ModelEventSink)`, **`OkHttpTransportOptions`** (`10s/120s/30s/null/128/64/16/5m`), `RetryPolicy.evaluate(RetryContext) -> RetryDecision`, and nullable `ToolCall.thoughtSignature`.
-- **Authoritative event delivery**: `DeliveryMode` (`REPLAY` | `LIVE`), `LiveRunEvent`, `JournalCatchUpCoordinator`, and `EventDeliveryOptions`.
+- **Authoritative event delivery**: `DeliveryMode` (`REPLAY` | `LIVE`), `LiveRunEvent`, `JournalCatchUpCoordinator`, and `EventDeliveryOptions`; `EventDelivery.parseCursor` accepts both dual cursors and plain non-negative integer journal cursors.
 - **Security, isolation & observability**: sealed **`ToolOrigin`** (`Local` / `Extension` / `Mcp`), MCP `DispatchState` / `McpEndpointPolicy` / `onSnapshotChanged`, Skills `onSnapshotChanged`, `WorkspacePolicy.maxScannedEntries` (`10_000`), **`DockerSecurityPolicy`** (`--cap-drop=ALL`, `no-new-privileges`, `--pids-limit=256`, `network=none`), auto-wired `OtelExecutionTraceBridge`, and **7 live operational metrics** (**37 total**).
-- **Starters & release engineering**: `ModelRouteResolver`, `ja.agent.store.type=jdbc` (default `auto-install-schema=false`), tri-state `Boolean autoRecovery`, `model.temperature`, `http.*`, `sse.max-timeout`, `JaAgentHealthIndicator`, standalone `ExternalMysqlSkillCollationIT`, and `publish.yml` single-build signing + GPG verification + SHA-256 manifest + Sonatype Central bundle upload/polling.
+- **Starters & release engineering**: `ModelRouteResolver`, unified 4-protocol + `base-url` routing (unconditionally rejecting removed `endpoint` / `model-endpoint` keys including blank values and Solon literal keys), `anonymous` / `model-anonymous` keyless local endpoint flags, `ja.agent.store.type=jdbc` (default `auto-install-schema=false`), tri-state `Boolean autoRecovery`, `model.temperature`, `http.*`, `sse.max-timeout`, `JaAgentHealthIndicator` (with `Supplier<AgentRuntime>` for hot-swapped runtimes), `EventDelivery.publishLive` (atomic cross-generation monotonic live delivery), `ModelProvider.hasCredential` (provider-owned credential validation for standalone summary providers), `AgentExtension.borrowed(...)`, multi-currency `RunStateSummary` (single `REPEATABLE READ` read-only snapshot in JDBC), `AgentSession.cancel`/`cancelChild` and `StoredRun.effectiveState()`, plus `publish.yml` single-build signing + GPG verification + SHA-256 manifest + Sonatype Central bundle upload/polling.
 
 ### Changed & Fixed
 - `RunBudget.effectiveCostPolicy()` promotes to `REQUIRE_PRICING` when `maxCost` is set; `ModelProperties.credentialId` defaults to `null`; `OkHttpStreamableTransport` disables redirects by default; `McpServerConfig.toString()` redacts header values.
 - `QueueDrainMode` moved to `io.github.kongweiguang.ja.agent.run`; `DefaultEventStream` decoupled terminal completion from the 256-item history buffer; `GoogleGeminiProvider` requires explicit terminal `finishReason` (premature EOF reports `C0200`); `EventDelivery` skips already-recovered historical `run.suspended` / `tool.outcome_unknown` milestones.
-- Fixed `RunRecoveryScanner` boundary stability, lease renewal during concurrent cancel, `OUTCOME_UNKNOWN` coexistence guards, and clamped command timeouts.
+- Fixed `RunRecoveryScanner` boundary stability, exact future-identity HITL deadline revalidation against concurrent cancel/resolve, full-transaction owned-extension failure cleanup without closing already-registered instances, lease renewal during concurrent cancel, `OUTCOME_UNKNOWN` coexistence guards, clamped command timeouts, and pre-persistence cancellation reason sanitization.
 
-### Migrating from `0.3.x` to `1.0.0`
+### Migrating from `0.3.0–0.3.2` to `0.3.3`
 
-| Area | Legacy `0.3.x` | New `1.0.0` |
+| Area | Legacy `0.3.0–0.3.2` | New `0.3.3` |
 | --- | --- | --- |
 | Extension & starter root packages | `ja.{store.jdbc,skills,mcp,observability,spring,solon}` | **`ja.agent.{store.jdbc,skills,mcp,observability,spring,solon}`** |
 | Store classes | `InMemorySessionStore` / `JsonlSessionStore` / `JdbcSessionStore` | **`InMemoryAgentStore`** / **`JsonlAgentStore`** / **`JdbcAgentStore`** |

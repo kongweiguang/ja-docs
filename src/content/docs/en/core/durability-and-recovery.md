@@ -5,7 +5,7 @@ description: Deep dive into the 5-port AgentStore, 9 RunCommit commands, Executi
 
 <!-- @author kongweiguang -->
 
-Ja 1.0 guarantees no lost progress and no duplicate side effects across restarts or network blips through the **unified 5-port `AgentStore`**, **preflight persistence (`PrepareToolBatch`)**, **lease fencing (`ExecutionFence`)**, **durable cancellation (`CancelResult`)**, **automated crash recovery (`RunRecoveryScanner`)**, and **`OUTCOME_UNKNOWN` operator reconciliation**.
+Ja 0.3.3 guarantees no lost progress and no duplicate side effects across restarts or network blips through the **unified 5-port `AgentStore`**, **preflight persistence (`PrepareToolBatch`)**, **lease fencing (`ExecutionFence`)**, **durable cancellation (`CancelResult`)**, **automated crash recovery (`RunRecoveryScanner`)**, and **`OUTCOME_UNKNOWN` operator reconciliation**.
 
 ## 1. Unified 5-Port `AgentStore`
 

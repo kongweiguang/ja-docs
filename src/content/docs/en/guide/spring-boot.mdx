@@ -22,7 +22,7 @@ With the starter you get:
   <dependency>
     <groupId>io.github.kongweiguang</groupId>
     <artifactId>ja-agent-spring-boot-starter</artifactId>
-    <version>1.0.0</version>
+    <version>0.3.3</version>
   </dependency>
 
   <!-- Required only when exposing SSE endpoints via Spring MVC -->
@@ -35,7 +35,7 @@ With the starter you get:
   <dependency>
     <groupId>io.github.kongweiguang</groupId>
     <artifactId>ja-agent-store-jdbc</artifactId>
-    <version>1.0.0</version>
+    <version>0.3.3</version>
   </dependency>
 </dependencies>
 ```
@@ -88,7 +88,7 @@ ja:
 ```
 
 :::tip[About `ModelRouteResolver`, `base-url` & default `credential-id`]
-In Ja 1.0, `ja.agent.model.provider` defaults to **`null`** (inferred from `api`), and `ja.agent.model.credential-id` defaults to **`null`**. **`provider` is only an observability label and never selects vendor endpoints or switches protocol**—`provider: deepseek` does not route requests to DeepSeek by itself.
+In Ja 0.3.3, `ja.agent.model.provider` defaults to **`null`** (inferred from `api`), and `ja.agent.model.credential-id` defaults to **`null`**. **`provider` is only an observability label and never selects vendor endpoints or switches protocol**—`provider: deepseek` does not route requests to DeepSeek by itself.
 
 **Third-party vendors such as DeepSeek require an explicit `base-url`** (for example `https://api.deepseek.com/v1`). Setting only `provider: deepseek` + `credential-id: DEEPSEEK_API_KEY` while omitting `base-url` still points at the official default endpoint and fails. Obsolete `endpoint`-style model properties are rejected fast at startup—use `base-url` instead.
 
